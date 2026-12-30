@@ -1,0 +1,28 @@
+version: "2"
+run:
+  build-tags: [e2e, sims]
+linters:
+  default: standard
+  enable: [bodyclose, copyloopvar, errorlint, forbidigo, gosec, misspell, nolintlint, unconvert, unparam]
+  settings:
+    forbidigo:
+      # State transitions must give the same result on every node.
+      forbid:
+        - pattern: ^time\.Now$
+          msg: use the block time from the context
+        - pattern: ^rand\.
+          msg: consensus code must be deterministic
+        - pattern: ^http\.
+          msg: consensus code must not use the network
+  exclusions:
+    rules:
+      - path: (_test\.go|^cmd/|^tests/)
+        linters: [forbidigo]
+      - path: (_test\.go|^tests/)
+        linters: [gosec, unparam, errcheck]
+formatters:
+  enable: [gofumpt, gci]
+  settings:
+    gci:
+      sections: [standard, default, prefix(cosmossdk.io), prefix(github.com/cosmos/cosmos-sdk), prefix(github.com/arazshirafkan/Wanger-blockchain)]
+      custom-order: true

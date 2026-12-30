@@ -1,0 +1,12 @@
+/build/
+/devnet/data/
+*.log
+.env
+# Keys and node state must never be committed.
+priv_validator_key.json
+priv_validator_state.json
+node_key.json
+keyring-*/
+*.pem
+*.key
+coverage.out

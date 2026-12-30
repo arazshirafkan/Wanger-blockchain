@@ -1,0 +1,5 @@
+*
+!chain
+!devnet/scripts
+chain/tests
+**/*_test.go

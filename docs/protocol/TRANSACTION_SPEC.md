@@ -1,0 +1,36 @@
+# Transactions
+
+Standard Cosmos SDK v0.55 transactions, so existing Cosmos tools work after the prefix and denomination are set.
+
+| Item | Value |
+|---|---|
+| Encoding | Protocol Buffers (`cosmos.tx.v1beta1.TxRaw`) |
+| Signature | secp256k1; signing modes direct, direct-aux and Amino JSON |
+| Account address | Bech32 `wanger1...`; validators `wangervaloper1...`, consensus keys `wangervalcons1...` |
+| Key derivation | BIP-39 and BIP-44, coin type 118 (provisional) |
+| Replay protection | chain id, account number and account sequence are signed |
+| Amounts | whole numbers of `uwang`; 1 WANG = 1,000,000 uwang |
+
+| Failure | Codespace `sdk`, code | Fee charged |
+|---|---|---|
+| Wrong signature, chain id or account number | 4 unauthorized | no |
+| Wrong sequence, or sent twice | 32 | no |
+| Fee below the node's floor (mempool only) | 13 | no |
+| Balance too small for the fee | 5 insufficient funds | no |
+| Balance too small for the amount | 5 insufficient funds | yes |
+| Zero or negative amount | 10 invalid coins | yes |
+| Address of another chain | 7 invalid address | yes |
+
+The rows are covered by `chain/app/app_test.go`. "Yes" applies when the transaction gets into a block; the mempool of an
+honest node refuses most of these before.
+
+## By hand on the devnet
+
+```sh
+BOB=$(devnet/wangerd.sh keys show bob -a)
+devnet/wangerd.sh tx bank send alice "$BOB" 1000uwang --fees 5000uwang -y   # prints the transaction hash
+devnet/wangerd.sh query wait-tx <hash>
+devnet/wangerd.sh query bank balances "$BOB"
+```
+
+With `--generate-only`, `tx sign` and `tx broadcast` the steps can run on separate machines.

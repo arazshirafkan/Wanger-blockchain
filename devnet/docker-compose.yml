@@ -1,0 +1,75 @@
+# Four-validator development network. Test keys, test tokens, localhost only.
+name: wanger-devnet
+
+x-node: &node
+  image: wanger/wangerd:devnet
+  restart: unless-stopped
+  depends_on:
+    init: { condition: service_completed_successfully }
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 20s
+  healthcheck:
+    test: ["CMD", "/usr/bin/wangerd", "status", "--home", "/node", "--node", "tcp://127.0.0.1:26657"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+  logging:
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  # Creates keys and genesis once. It is the only container that sees every node's
+  # files, which is acceptable for test keys only.
+  init:
+    image: wanger/wangerd-tools:devnet
+    command: ["init-devnet"]
+    environment: { NETWORK: local, OUT: /network, LAYOUT: docker }
+    network_mode: none
+    volumes:
+      - node0:/network/node0
+      - node1:/network/node1
+      - node2:/network/node2
+      - node3:/network/node3
+      - accounts:/network/accounts
+
+  node0:
+    <<: *node
+    volumes: ["node0:/node"]
+    networks: { chain: { ipv4_address: 172.30.26.10 } }
+    ports: ["127.0.0.1:26657:26657", "127.0.0.1:1317:1317", "127.0.0.1:9090:9090"]
+  node1:
+    <<: *node
+    volumes: ["node1:/node"]
+    networks: { chain: { ipv4_address: 172.30.26.11 } }
+    ports: ["127.0.0.1:26667:26657"]
+  node2:
+    <<: *node
+    volumes: ["node2:/node"]
+    networks: { chain: { ipv4_address: 172.30.26.12 } }
+    ports: ["127.0.0.1:26677:26657"]
+  node3:
+    <<: *node
+    volumes: ["node3:/node"]
+    networks: { chain: { ipv4_address: 172.30.26.13 } }
+    ports: ["127.0.0.1:26687:26657"]
+
+  # Command line with the keys of the test users alice and bob: devnet/wangerd.sh
+  cli:
+    image: wanger/wangerd-tools:devnet
+    profiles: [cli]
+    entrypoint: ["/usr/bin/wangerd"]
+    networks: [chain]
+    volumes: ["accounts:/network/accounts"]
+
+networks:
+  # Fixed addresses: CometBFT looks up the names of its peers only when it starts.
+  chain:
+    ipam: { config: [{ subnet: 172.30.26.0/24 }] }
+
+volumes:
+  node0:
+  node1:
+  node2:
+  node3:
+  accounts:

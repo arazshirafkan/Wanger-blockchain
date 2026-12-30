@@ -1,0 +1,32 @@
+# Threat model
+
+Scope: the node, the chain and the devnet, which exist. Gateway, explorer, wallet and identity get their own section
+when they are built. "Tested" names a test in this repository; "upstream" means we rely on the tests of SDK or CometBFT.
+
+**Assets:** correct balances and supply, validator keys, availability of the chain, integrity of releases.
+**Trust:** more than two thirds of the voting power is honest. Nothing else is trusted: peers, clients, RPC users.
+
+| Threat | Mitigation | Evidence | What remains |
+|---|---|---|---|
+| Byzantine validators below 1/3 | CometBFT quorum | upstream; crash faults tested | Malicious behaviour is not simulated here |
+| 1/3 or more colluding | Stake can be slashed | | Four validators of one team are one point of failure |
+| Double signing | 5% slash, jailed for good | `TestDoubleSigningIsPunished` | Running one key on two machines causes it by accident |
+| Offline validators | Jail and 0.01% slash | `TestValidatorLifecycle` | |
+| Malicious peers, bad blocks | Hash and signature checks, peers dropped | `TestFaults` | Eclipse attacks need sentry nodes |
+| Replay in the same chain | Account sequence | `TestReplayIsRejected` | |
+| Replay on another chain | Chain id is signed; ids are unique | `TestRejectedTransactions`, networks tests | A reused chain id breaks this |
+| Changed transaction | Signature covers the whole body | `TestTamperedTransactionIsRejected` | |
+| Unauthorised state change | Only gov can change parameters; module accounts cannot receive or be spent from | `TestRejectedTransactions` | |
+| Overflow, negative or zero amounts | Big integers with checks | `TestRejectedTransactions` | |
+| Malformed transactions | Decoder limits | `FuzzTransactionBytes` | Short fuzz runs only |
+| Supply manipulation | No minter exists (ADR-0005) | `TestNobodyCanMint`, supply checks in unit, e2e and genesis tests | A software upgrade can change it |
+| Different states on honest nodes | No clock, randomness or network in state code; optional executors off | `TestReplicasAgree`, simulations | |
+| Spam, resource exhaustion | Block gas and size limits, fee floor, query gas limit | `TestMempoolEnforcesTheFeeFloor` | No load test; fee floor is per node |
+| Public RPC abuse | Devnet binds to localhost; unsafe RPC off | | Public RPC needs a proxy with limits |
+| Snapshot tampering | Restored state must match the hash that validators signed | `TestValidatorLifecycle` | The operator must get the trusted hash from more than one source |
+| Wrong or manipulated genesis | `genesis check-network`; state hash differs | networks tests, `TestFaults` | Publish the hash of the genesis file |
+| Governance capture | Quorum, veto, deposit | vote tested in `TestUse` | Few holders means a small group decides |
+| Failed upgrade | Named handlers, governance plan | not tested | Rehearse before a public testnet |
+| Key theft | Keys only in the node's own directory, ignored by git, not in images | CI secret scan | See [KEY_MANAGEMENT.md](KEY_MANAGEMENT.md) |
+| Dependency compromise | `go.sum`, digests, pinned actions, `govulncheck` | CI | No signed releases yet |
+| Bridge attacks, identity correlation | Neither bridges nor identity exist | | To be modelled before they are built |
