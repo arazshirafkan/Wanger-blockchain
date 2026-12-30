@@ -15,7 +15,7 @@ import (
 	"github.com/arazshirafkan/Wanger-blockchain/chain/networks"
 )
 
-func applyNetworkCmd(_ *app.App) *cobra.Command {
+func applyNetworkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "apply-network [name]",
 		Short: "Write the parameters of a Wanger network into the genesis file",

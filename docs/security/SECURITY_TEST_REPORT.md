@@ -5,9 +5,9 @@ Date: 2026-12-30, first milestone. Run by the development team on one machine. *
 | Test | Command | Result |
 |---|---|---|
 | Unit and state machine tests | `make test` | pass |
-| Race detector | `make test-race` | running |
+| Race detector | `make test-race` | pass |
 | Random operations, export and import, determinism | simulation, 20 blocks of up to 50 operations, all standard seeds | pass, 3 test groups |
-| Arbitrary bytes as transactions | `make test-fuzz` | running |
+| Arbitrary bytes as transactions | `make test-fuzz FUZZTIME=60s` | pass, 10,557 inputs. Short: most random inputs end in the decoder |
 | Real processes: use, faults, validator lifecycle | `make test-e2e` | pass, 16 scenarios |
 | Docker devnet with network split | `make devnet-verify` | pass, before the update in F2 |
 | Static analysis with gosec | `make lint` | 0 issues |

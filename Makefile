@@ -34,7 +34,7 @@ test-sim: ## Random operations on all modules: invariants, export/import, determ
 		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true
 
 test-fuzz: ## Arbitrary bytes as transactions
-	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME)
+	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
 
 test-e2e: build ## Real processes: use, faults, validator lifecycle (3 to 4 minutes)
 	cd chain && WANGERD=$(CURDIR)/build/wangerd go test -tags e2e -count=1 -timeout 10m -v ./tests/e2e

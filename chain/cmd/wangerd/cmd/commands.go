@@ -28,12 +28,9 @@ import (
 	"github.com/arazshirafkan/Wanger-blockchain/chain/app"
 )
 
-// initCometBFTConfig helps to override default CometBFT Config values.
-// return cmtcfg.DefaultConfig if no custom configuration is required for the application.
+// initCometBFTConfig returns the default values of config.toml.
 func initCometBFTConfig() *cmtcfg.Config {
-	cfg := cmtcfg.DefaultConfig()
-
-	return cfg
+	return cmtcfg.DefaultConfig()
 }
 
 // initAppConfig returns the template and the default values of app.toml.
@@ -51,8 +48,7 @@ const DefaultMinGasPrice = "0.025" + app.BaseDenom
 
 func initRootCmd(rootCmd *cobra.Command, tempApp *app.App) {
 	basicManager := tempApp.BasicModuleManager
-	cfg := sdk.GetConfig()
-	cfg.Seal()
+	sdk.GetConfig().Seal()
 
 	rootCmd.AddCommand(
 		genutilcli.InitCmd(basicManager, app.DefaultNodeHome),
@@ -92,7 +88,7 @@ func validateConfigOnStart(start *cobra.Command) {
 
 func genesisCommand(tempApp *app.App) *cobra.Command {
 	cmd := genutilcli.Commands(tempApp.TxConfig(), tempApp.BasicModuleManager, app.DefaultNodeHome)
-	cmd.AddCommand(applyNetworkCmd(tempApp), checkNetworkCmd(tempApp))
+	cmd.AddCommand(applyNetworkCmd(), checkNetworkCmd(tempApp))
 	return cmd
 }
 
