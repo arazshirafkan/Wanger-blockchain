@@ -48,24 +48,34 @@ def query(expression: str) -> list:
     return get("http://127.0.0.1:9095/api/v1/query?query=" + urllib.parse.quote(expression))["data"]["result"]
 
 
-def check_metrics() -> None:
-    """An alert on a metric that does not exist would never fire and nobody would know."""
-    rules = [r for g in get("http://127.0.0.1:9095/api/v1/rules")["data"]["groups"] for r in g["rules"]]
-    names = {n for r in rules for n in re.findall(r"\b(?:cometbft|process|node|wanger|probe)_[a-z_]+\b|\bup\b", r["query"])}
-    missing = [n for n in sorted(names) if not query(f"last_over_time({n}[2m])")]
-    if missing:
-        sys.exit(f"FAILED: alerts use metrics that do not exist: {missing}")
-    if not query('node_filesystem_avail_bytes{mountpoint="/"}'):
-        sys.exit("FAILED: the free disk space is unknown")
-    print(f"ok: {len(rules)} alerts use {len(names)} metrics and all of them exist")
+def problem() -> str:
+    """What is missing before the drill can start; empty when the monitoring sees everything."""
+    try:
+        up = query("count(up == 1)")
+        if not up or up[0]["value"][1] != "13":
+            return f"13 targets should be up, got {up}"
+        rules = [r for g in get("http://127.0.0.1:9095/api/v1/rules")["data"]["groups"] for r in g["rules"]]
+        # An alert on a metric that does not exist would never fire and nobody would know.
+        names = {n for r in rules for n in re.findall(r"\b(?:cometbft|process|node|wanger|probe)_[a-z_]+\b", r["query"])}
+        missing = [n for n in sorted(names) if not query(f"last_over_time({n}[2m])")]
+        if missing:
+            return f"alerts use metrics that do not exist: {missing}"
+        if not query('node_filesystem_avail_bytes{mountpoint="/"}'):
+            return "the free disk space is unknown"
+        alerts()
+        print(f"ok: {len(rules)} alerts use {len(names)} metrics and all of them exist", flush=True)
+        return ""
+    except OSError as error:  # still starting
+        return str(error)
 
 
 def main() -> None:
     trouble = {"NodeDown", "RpcDown", "ValidatorsMissing", "QuorumAtRisk", "ChainHalted", "DoubleSigning", "TargetDown", "NodeBehind"}
-    up = query("count(up == 1)")
-    if not up or up[0]["value"][1] != "13":
-        sys.exit(f"FAILED: 13 targets should be up, got {up}")
-    check_metrics()
+    started = time.monotonic()
+    while reason := problem():
+        if time.monotonic() - started > 120:
+            sys.exit(f"FAILED: {reason}")
+        time.sleep(2)
     wait("the healthy network has no alert", 120, absent=trouble)
     try:
         compose("stop", "node3")

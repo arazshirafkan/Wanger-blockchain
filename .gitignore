@@ -10,3 +10,4 @@ keyring-*/
 *.pem
 *.key
 coverage.out
+__pycache__/

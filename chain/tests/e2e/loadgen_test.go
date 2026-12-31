@@ -59,6 +59,7 @@ type loader struct {
 	accounts []*account
 	targets  []*node // get the transactions
 	next     atomic.Int64
+	height   int64 // last block that watch has seen
 	http     *http.Client
 
 	lock     sync.Mutex
@@ -119,6 +120,7 @@ func newLoader(n *network, accounts int) *loader {
 		})
 	}
 	workers.Wait()
+	l.height = n.height(n.nodes[0])
 	return l
 }
 
@@ -210,6 +212,8 @@ func (l *loader) sendOne() {
 	code, text, _ := l.broadcast(l.targets[i%int64(len(l.accounts))%int64(len(l.targets))], tx)
 	if code == 0 {
 		a.sequence++
+	} else if strings.Contains(text, "already exists in cache") { // accepted before, but the answer was lost
+		a.sequence++
 	} else if m := expectedSequence.FindStringSubmatch(text); m != nil {
 		a.sequence, _ = strconv.ParseUint(m[1], 10, 64)
 	}
@@ -233,7 +237,6 @@ func (l *loader) sendOne() {
 
 // watch follows the blocks of the first node.
 func (l *loader) watch(ctx context.Context) {
-	height := l.n.height(l.n.nodes[0])
 	for ctx.Err() == nil {
 		var res struct {
 			Block struct {
@@ -245,14 +248,14 @@ func (l *loader) watch(ctx context.Context) {
 				} `json:"data"`
 			} `json:"block"`
 		}
-		if rpc(l.n.nodes[0], fmt.Sprintf("block?height=%d", height+1), &res) != nil || res.Block.Header.Time.IsZero() {
+		if rpc(l.n.nodes[0], fmt.Sprintf("block?height=%d", l.height+1), &res) != nil || res.Block.Header.Time.IsZero() {
 			time.Sleep(25 * time.Millisecond)
 			continue
 		}
-		height++
+		l.height++
 		now := time.Now()
 		l.lock.Lock()
-		l.blocks = append(l.blocks, blockSeen{height, res.Block.Header.Time, len(res.Block.Data.Txs)})
+		l.blocks = append(l.blocks, blockSeen{l.height, res.Block.Header.Time, len(res.Block.Data.Txs)})
 		for _, tx := range res.Block.Data.Txs {
 			raw, _ := base64.StdEncoding.DecodeString(tx)
 			hash := fmt.Sprintf("%X", sha256.Sum256(raw))
