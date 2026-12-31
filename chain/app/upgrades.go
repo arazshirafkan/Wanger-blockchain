@@ -59,8 +59,9 @@ func addUpgradeStores(keys map[string]*storetypes.KVStoreKey) {
 	}
 }
 
-// RegisterUpgradeHandlers makes the binary able to run the listed upgrades.
-func (app *App) RegisterUpgradeHandlers() {
+// RegisterUpgradeHandlers makes the binary able to run the listed upgrades. An app without a home is no node: programs that only
+// need the codecs must not read or create files where they happen to run.
+func (app *App) RegisterUpgradeHandlers(home string) {
 	for _, u := range Upgrades {
 		app.UpgradeKeeper.SetUpgradeHandler(u.Name,
 			func(ctx context.Context, _ upgradetypes.Plan, from module.VersionMap) (module.VersionMap, error) {
@@ -72,6 +73,9 @@ func (app *App) RegisterUpgradeHandlers() {
 			})
 	}
 
+	if home == "" {
+		return
+	}
 	info, err := app.UpgradeKeeper.ReadUpgradeInfoFromDisk()
 	if err != nil {
 		panic(fmt.Errorf("read upgrade info: %w", err))

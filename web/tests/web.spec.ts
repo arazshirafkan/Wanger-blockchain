@@ -4,10 +4,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 const env = process.env as Record<string, string>;
-const explorer = "http://127.0.0.1:4101", wallet = "http://127.0.0.1:4102", password = "correct horse battery";
+const explorer = env.EXPLORER_URL ?? "http://127.0.0.1:4101", wallet = env.WALLET_URL ?? "http://127.0.0.1:4102", password = "correct horse battery";
 
-const cli = (...args: string[]) => execFileSync(env.WANGERD!, [...args, "--home", env.WANGER_HOME!, "--node", env.WANGER_RPC!.replace("http", "tcp"), "-o", "json"], { encoding: "utf8" });
-const bob = () => execFileSync(env.WANGERD!, ["keys", "show", "bob", "-a", "--home", env.WANGER_HOME!, "--keyring-backend", "test"], { encoding: "utf8" }).trim();
+// In the rehearsal WANGERD is a script that knows home and node.
+const home = env.WALLET_URL ? [] : ["--home", env.WANGER_HOME!], node = env.WALLET_URL ? [] : ["--node", env.WANGER_RPC!.replace("http", "tcp")];
+const cli = (...args: string[]) => execFileSync(env.WANGERD!, [...args, ...home, ...node, "-o", "json"], { encoding: "utf8" });
+let bobs: string | undefined;
+const bob = () => (bobs ??= execFileSync(env.WANGERD!, ["keys", "show", "bob", "-a", ...home, "--keyring-backend", "test"], { encoding: "utf8" }).trim());
 
 /** Fails the test on errors in the page, and records what leaves the browser. */
 function watch(page: Page): { sent: string[] } {
@@ -24,6 +27,7 @@ async function accessible(page: Page) {
 }
 
 async function useNetwork(page: Page) {
+  if (env.WALLET_URL) return; // a deployment brings its own list
   const list = [{ name: "Test", chainId: env.WANGER_CHAIN_ID, api: "/api", faucet: "/faucet" }];
   await page.route("**/networks.json", (r) => r.fulfill({ json: list }));
 }
@@ -124,8 +128,10 @@ test("wallet and explorer, from a new wallet to a vote", async ({ page, context 
   await expect(review).toContainText("No");
   await review.getByRole("button", { name: "Sign and send" }).click();
   await final(page);
-  await look.goto(`${explorer}/#/proposal/1`);
+  const { proposals } = await page.evaluate(async () => (await fetch("/api/v1/proposals")).json());
+  await look.goto(`${explorer}/#/proposal/${proposals.map((p: { id: string }) => Number(p.id)).sort((a: number, b: number) => b - a)[0]}`);
   await expect(look.getByText("20 WANG")).toBeVisible({ timeout: 15_000 });
+  await expect(look.getByText("Refused")).toBeVisible({ timeout: 100_000 }); // the only vote was no
   for (const name of ["Blocks", "Transactions", "Validators", "Governance"]) {
     await look.getByRole("link", { name, exact: true }).click();
     await expect(look.getByRole("heading", { name })).toBeVisible();
@@ -186,7 +192,7 @@ test("Persian, on a phone", async ({ browser }) => {
     if (url === explorer) await expect(page.getByTestId("height")).toHaveText(/^[۰-۹٬]+$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling").toBe(true);
     await accessible(page);
-    if (env.SHOTS) await page.screenshot({ path: `${env.SHOTS}/${url.slice(-4)}-fa.png`, fullPage: true });
+    if (env.SHOTS) await page.screenshot({ path: `${env.SHOTS}/${url === explorer ? "explorer" : "wallet"}-fa.png`, fullPage: true });
     await page.getByRole("button", { name: "English" }).click();
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   }

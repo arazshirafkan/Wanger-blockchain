@@ -1,0 +1,146 @@
+# Rehearsal of a public testnet on one computer: the roles, the separation and the services of deploy/, with test keys.
+# All ports are published on 127.0.0.1 only. See docs/deployment/PUBLIC_TESTNET_READINESS.md. Start: make testnet-up
+name: wanger-testnet
+
+x-safe: &safe
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 20s
+  logging: { options: { max-size: 10m, max-file: "3" } }
+x-node: &node
+  <<: *safe
+  image: ${WANGERD_IMAGE:-wanger/wangerd:devnet}
+  depends_on: { init: { condition: service_completed_successfully } }
+  healthcheck:
+    test: ["CMD", "/usr/bin/wangerd", "status", "--home", "/node", "--node", "tcp://127.0.0.1:26657"]
+    interval: 5s
+    timeout: 5s
+    retries: 24
+
+services:
+  init:
+    image: wanger/wangerd-tools:devnet
+    command: ["/opt/wanger/init.sh"]
+    network_mode: none
+    volumes: ["network:/network"]
+
+  # A validator reaches its sentries and nothing else. The networks v0 to v3 have no way out.
+  val0:
+    <<: *node
+    networks: { v0: { ipv4_address: 172.31.1.2 }, s0: { ipv4_address: 172.31.5.2 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: val0 } }]
+  signer0:
+    <<: *safe
+    image: wanger/signer:devnet
+    depends_on: { init: { condition: service_completed_successfully } }
+    command: ["start", "--home", "/signer", "--chain-id", "wanger-local-1", "--node-id-file", "/signer/node_id", "--node", "172.31.5.2:26659", "--metrics", "0.0.0.0:9470"]
+    networks: { s0: { ipv4_address: 172.31.5.3 } }
+    volumes: [{ type: volume, source: network, target: /signer, volume: { subpath: signer0 } }]
+  val1:
+    <<: *node
+    networks: { v1: { ipv4_address: 172.31.2.2 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: val1 } }]
+  val2:
+    <<: *node
+    networks: { v2: { ipv4_address: 172.31.3.2 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: val2 } }]
+  val3:
+    <<: *node
+    networks: { v3: { ipv4_address: 172.31.4.2 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: val3 } }]
+
+  sentry0a:
+    <<: *node
+    networks: { v0: { ipv4_address: 172.31.1.10 }, p2p: { ipv4_address: 172.31.0.10 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry0a } }]
+  sentry0b:
+    <<: *node
+    networks: { v0: { ipv4_address: 172.31.1.11 }, p2p: { ipv4_address: 172.31.0.11 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry0b } }]
+  sentry1:
+    <<: *node
+    networks: { v1: { ipv4_address: 172.31.2.10 }, p2p: { ipv4_address: 172.31.0.12 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry1 } }]
+  sentry2:
+    <<: *node
+    networks: { v2: { ipv4_address: 172.31.3.10 }, p2p: { ipv4_address: 172.31.0.13 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry2 } }]
+  sentry3:
+    <<: *node
+    networks: { v3: { ipv4_address: 172.31.4.10 }, p2p: { ipv4_address: 172.31.0.14 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry3 } }]
+  seed:
+    <<: *node
+    networks: { p2p: { ipv4_address: 172.31.0.15 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: seed } }]
+  archive:
+    <<: *node
+    networks: { p2p: { ipv4_address: 172.31.0.17 } }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: archive } }]
+  rpc:
+    <<: *node
+    networks: { p2p: { ipv4_address: 172.31.0.16 }, back: { ipv4_address: 172.31.6.2 } }
+    # Its API listens on the inner network only.
+    healthcheck: { test: ["CMD", "/usr/bin/wangerd", "status", "--home", "/node", "--node", "tcp://172.31.6.2:26657"], interval: 5s, timeout: 5s, retries: 24 }
+    volumes: [{ type: volume, source: network, target: /node, volume: { subpath: rpc } }]
+
+  # Services behind the node, and the two programs that face users.
+  gateway:
+    <<: *safe
+    image: wanger/gateway:devnet
+    depends_on: { rpc: { condition: service_healthy } }
+    command: ["serve", "--chain-id", "wanger-local-1", "--rpc", "tcp://rpc:26657", "--grpc", "rpc:9090", "--rest", "http://rpc:1317", "--db", "/data/gateway.db",
+      "--listen", "0.0.0.0:8080", "--metrics", "0.0.0.0:9464", "--trusted-proxies", "172.31.6.0/24"]
+    healthcheck: { test: ["CMD", "/usr/bin/wanger-gateway", "check"], interval: 5s, timeout: 5s, retries: 24, start_period: 60s }
+    networks: [back]
+    volumes: ["gateway:/data"]
+  faucet:
+    <<: *safe
+    image: wanger/faucet:devnet
+    depends_on: { rpc: { condition: service_healthy } }
+    command: ["--chain-id", "wanger-local-1", "--grpc", "rpc:9090", "--db", "/data/faucet.db", "--listen", "0.0.0.0:8081", "--mnemonic-file", "/keys/faucet.mnemonic",
+      "--trusted-proxies", "172.31.6.0/24", "--amount", "100000000", "--per-client", "50"]
+    healthcheck: { test: ["CMD", "/usr/bin/wanger-faucet", "--check"], interval: 5s, timeout: 5s, retries: 24, start_period: 60s }
+    networks: [back]
+    volumes: ["faucet:/data", { type: volume, source: network, target: /keys, read_only: true, volume: { subpath: faucet } }]
+  proxy:
+    <<: *safe
+    image: wanger/proxy:devnet
+    depends_on: { rpc: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8090/healthz"], interval: 5s, timeout: 5s, retries: 12 }
+    networks: [back, edge]
+    tmpfs: ["/tmp:uid=101"]
+    ports: ["127.0.0.1:18080:8080"]
+  web:
+    <<: *safe
+    image: wanger/web:devnet
+    depends_on: [gateway, faucet]
+    healthcheck: { test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8090/healthz"], interval: 5s, timeout: 5s, retries: 12 }
+    networks: [back, edge]
+    tmpfs: ["/tmp:uid=101"]
+    ports: ["127.0.0.1:18081:8081", "127.0.0.1:18082:8082"]
+
+  # wangerd with the key of the test user alice: docker compose -f deploy/testnet/compose.yml run --rm cli query ...
+  cli:
+    image: wanger/wangerd-tools:devnet
+    profiles: [cli]
+    entrypoint: ["/usr/bin/wangerd", "--home", "/accounts"]
+    networks: [back]
+    volumes: [{ type: volume, source: network, target: /accounts, volume: { subpath: accounts } }]
+
+networks:
+  p2p: { ipam: { config: [{ subnet: 172.31.0.0/24 }] } }
+  v0: { internal: true, ipam: { config: [{ subnet: 172.31.1.0/24 }] } }
+  v1: { internal: true, ipam: { config: [{ subnet: 172.31.2.0/24 }] } }
+  v2: { internal: true, ipam: { config: [{ subnet: 172.31.3.0/24 }] } }
+  v3: { internal: true, ipam: { config: [{ subnet: 172.31.4.0/24 }] } }
+  s0: { internal: true, ipam: { config: [{ subnet: 172.31.5.0/24 }] } }
+  back: { internal: true, ipam: { config: [{ subnet: 172.31.6.0/24 }] } }
+  edge:
+
+volumes:
+  network:
+  gateway:
+  faucet:

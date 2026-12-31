@@ -1,9 +1,9 @@
 // Command wanger-signer holds the consensus key of a validator in a process of
 // its own, away from the node that is connected to the network.
 //
-// It only connects parts of CometBFT: privval.FilePV signs and prevents double
+// It connects parts of CometBFT: privval.FilePV signs and prevents double
 // signing, privval.SignerServer speaks the protocol, and libp2p Noise
-// authenticates both sides. The key is a file, not a hardware module.
+// authenticates both sides. Package signer limits what the node can ask for. The key is a file, not a hardware module.
 // docs/security/REMOTE_SIGNER.md describes the setup and its limits.
 package main
 
@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,16 +26,19 @@ import (
 	"github.com/cometbft/cometbft/lp2p"
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
+	privvalproto "github.com/cometbft/cometbft/proto/tendermint/privval"
+	cmttypes "github.com/cometbft/cometbft/types"
 	"github.com/libp2p/go-libp2p/core/peer"
 	libp2pnoise "github.com/libp2p/go-libp2p/p2p/security/noise"
 	"github.com/spf13/cobra"
 
 	"github.com/arazshirafkan/Wanger-blockchain/chain/networks"
+	"github.com/arazshirafkan/Wanger-blockchain/chain/signer"
 )
 
 const dialTimeout = 3 * time.Second
 
-type files struct{ identity, key, state, lock string }
+type files struct{ identity, key, state, lock, audit string }
 
 func in(home string) files {
 	return files{
@@ -41,6 +46,7 @@ func in(home string) files {
 		key:      filepath.Join(home, "priv_validator_key.json"),
 		state:    filepath.Join(home, "priv_validator_state.json"),
 		lock:     filepath.Join(home, "signer.lock"),
+		audit:    filepath.Join(home, "audit.jsonl"),
 	}
 }
 
@@ -78,15 +84,26 @@ func newRootCmd() *cobra.Command {
 		},
 	})
 
-	var node, chainID string
+	var node, idFile, chainID, metrics string
 	start := &cobra.Command{
 		Use:   "start",
 		Short: "Connect to the node and sign for it",
 		Args:  cobra.NoArgs,
-		RunE:  func(_ *cobra.Command, _ []string) error { return run(home, node, chainID) },
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if idFile != "" {
+				id, err := os.ReadFile(idFile) // #nosec G304 -- the operator names the file
+				if err != nil {
+					return err
+				}
+				node = "noise://" + strings.TrimSpace(string(id)) + "@" + node
+			}
+			return run(home, node, chainID, metrics)
+		},
 	}
 	start.Flags().StringVar(&node, "node", "", "node to sign for: noise://<peer id of the node>@<ip>:<port>")
+	start.Flags().StringVar(&idFile, "node-id-file", "", "file with the peer id of the node; --node is then only <ip>:<port>")
 	start.Flags().StringVar(&chainID, "chain-id", "", "the only chain to sign for")
+	start.Flags().StringVar(&metrics, "metrics", "", "address of the metrics such as 127.0.0.1:9470; keep it internal")
 	_ = start.MarkFlagRequired("node")
 	_ = start.MarkFlagRequired("chain-id")
 	root.AddCommand(start)
@@ -133,7 +150,7 @@ func knownChain(chainID string) error {
 	return fmt.Errorf("chain id %q is not a Wanger test network", chainID)
 }
 
-func run(home, node, chainID string) error {
+func run(home, node, chainID, metrics string) error {
 	if err := knownChain(chainID); err != nil {
 		return err
 	}
@@ -163,23 +180,61 @@ func run(home, node, chainID string) error {
 	if !cmtos.FileExists(f.state) {
 		return errors.New("the signing state is missing: restore it, never start without it")
 	}
-	validator := privval.LoadFilePV(f.key, f.state)
+	validator, audit, err := load(f)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = audit.Close() }()
 
 	logger := log.NewTMLogger(log.NewSyncWriter(os.Stdout)).With("module", "signer")
+	watch := newWatch(validator)
 	// With a limit, CometBFT's server would end its loop after some failed
 	// attempts and leave a process that looks alive but does not sign.
 	endpoint := privval.NewSignerDialerEndpoint(logger, dial(logger),
 		privval.SignerDialerEndpointConnRetries(math.MaxInt), privval.SignerDialerEndpointRetryWaitInterval(500*time.Millisecond))
-	server := privval.NewSignerServer(endpoint, chainID, validator)
+	server := privval.NewSignerServer(endpoint, chainID, watch)
+	server.SetRequestHandler(func(pv cmttypes.PrivValidator, req privvalproto.Message, chainID string) (privvalproto.Message, error) {
+		watch.request.SetToCurrentTime()
+		return signer.Handle(pv, req, chainID)
+	})
+	failed := make(chan error, 1)
+	if metrics != "" {
+		listener, err := net.Listen("tcp", metrics)
+		if err != nil {
+			return err
+		}
+		web := &http.Server{Handler: watch.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+		defer func() { _ = web.Close() }()
+		go func() { failed <- web.Serve(listener) }()
+	}
 	if err := server.Start(); err != nil {
 		return err
 	}
-	logger.Info("signer started", "validator", validator.GetAddress(), "height", validator.LastSignState.Height, "node", node)
+	logger.Info("signer started", "validator", validator.Address(), "height", validator.Height(), "node", node)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	<-ctx.Done()
-	return server.Stop()
+	select {
+	case <-ctx.Done():
+	case err = <-failed:
+	}
+	validator.Close() // waits for a signature that is being made
+	logger.Info("signer stopped", "height", validator.Height())
+	return errors.Join(err, server.Stop())
+}
+
+// load opens the key, the signing state and the audit log.
+func load(f files) (*signer.Guard, *signer.Audit, error) {
+	info, err := os.Stat(f.state)
+	if err != nil {
+		return nil, nil, err
+	}
+	pv := privval.LoadFilePV(f.key, f.state)
+	audit, err := signer.OpenAudit(f.audit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return signer.New(pv.Key.PrivKey, pv.LastSignState, f.state, info.ModTime(), signer.DefaultLimits, audit.Write), audit, nil
 }
 
 // noiseDialer connects to exactly one node: the handshake fails if the other side does not hold the key of that peer id.

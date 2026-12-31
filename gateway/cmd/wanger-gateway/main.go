@@ -36,6 +36,7 @@ func main() {
 
 var errUsage = errors.New(`usage:
   wanger-gateway serve   [flags]        answer requests
+  wanger-gateway check   [flags]        does the gateway on this computer serve?
   wanger-gateway add-key [flags] <name> create an API key and print it once
   wanger-gateway revoke-key [flags] <name>`)
 
@@ -58,6 +59,9 @@ func run(args []string) error {
 	maxConns := flags.Int("max-connections", 1000, "open connections of all clients")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
+	}
+	if args[0] == "check" {
+		return api.Healthy(*listen, "/readyz")
 	}
 	s, err := store.Open(*database)
 	if err != nil {
@@ -94,7 +98,7 @@ func run(args []string) error {
 		}
 		trusted = append(trusted, p)
 	}
-	client, err := wanger.Dial(ctx, wanger.Config{ChainID: *chainID, Endpoint: *grpc, Insecure: !*grpcTLS})
+	client, err := api.Dial(ctx, wanger.Config{ChainID: *chainID, Endpoint: *grpc, Insecure: !*grpcTLS}, log)
 	if err != nil {
 		return err
 	}

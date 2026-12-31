@@ -13,6 +13,7 @@ DEFECT  := github.com/arazshirafkan/Wanger-blockchain/chain/app.rehearsalDefect=
 E2E     := WANGERD=$(CURDIR)/build/wangerd SIGNER=$(CURDIR)/build/wanger-signer WANGERD_V1=$(CURDIR)/build/wangerd-v1 WANGERD_V2=$(CURDIR)/build/wangerd-v2 \
 	WANGERD_V2_DEFECT=$(CURDIR)/build/wangerd-v2-defect go test -tags e2e -count=1 -timeout 15m -v ./tests/e2e
 COMPOSE := docker compose -f devnet/docker-compose.yml
+TESTNET := docker compose -f deploy/testnet/compose.yml
 MONITOR := docker compose --project-directory monitoring -f devnet/docker-compose.yml -f monitoring/docker-compose.yml
 MONITORING := prometheus alertmanager grafana blackbox host sizes
 # Example: DOCKER_BUILD_FLAGS="--network host --secret id=extra_ca,src=ca.crt"
@@ -27,7 +28,8 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
 .PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
-	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade
+	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
+	docker-services testnet-up testnet-verify testnet-down
 
 help: ## Show this list
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -122,6 +124,21 @@ verify: lint build test test-e2e test-upgrade test-operations test-ibc vuln ## E
 docker: ## Build the node and tools images
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target node -t wanger/wangerd:devnet .
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target tools -t wanger/wangerd-tools:devnet .
+
+	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target signer -t wanger/signer:devnet .
+
+docker-services: ## Build the images of gateway, faucet, pages and proxy
+	for target in gateway faucet web proxy; do docker build $(DOCKER_BUILD_FLAGS) -f deploy/Dockerfile.services --target $$target -t wanger/$$target:devnet . || exit 1; done
+
+testnet-up: docker docker-services ## Start the rehearsal of a public testnet: validators, sentries, signer, seed, RPC, gateway, pages
+	$(TESTNET) up -d --wait
+	@echo "Explorer http://127.0.0.1:18081  Wallet http://127.0.0.1:18082  RPC http://127.0.0.1:18080"
+
+testnet-verify: ## Separation, abuse, faults and the way of a user on the running rehearsal
+	python3 deploy/testnet/verify.py
+
+testnet-down: ## Stop the rehearsal and delete its state and test keys
+	$(TESTNET) --profile cli down --volumes
 
 devnet-up: docker ## Start four validators in Docker (keeps existing state)
 	$(COMPOSE) up -d --wait node0 node1 node2 node3

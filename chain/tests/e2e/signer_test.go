@@ -214,6 +214,21 @@ func TestSignerRefusesToSignTwice(t *testing.T) {
 		require.Error(t, client.SignVote("wanger-local-1", vote(11, 0, 1)))
 	})
 	require.NoError(t, client.SignVote(chainID, vote(11, 0, 2)), "later heights are signed")
+	t.Run("a height in the far future", func(t *testing.T) {
+		require.ErrorContains(t, client.SignVote(chainID, vote(1<<32, 0, 1)), "too far ahead")
+		require.NoError(t, client.SignVote(chainID, vote(12, 0, 1)), "the validator can go on")
+	})
+	t.Run("a vote of an unknown type", func(t *testing.T) {
+		strange := vote(13, 0, 1)
+		strange.Type = 77
+		require.ErrorContains(t, client.SignVote(chainID, strange), "malformed")
+	})
+	t.Run("every request is in the audit log", func(t *testing.T) {
+		text, err := os.ReadFile(filepath.Join(s.home, "audit.jsonl"))
+		require.NoError(t, err)
+		require.Contains(t, string(text), "too far ahead")
+		require.Contains(t, string(text), "conflicting data")
+	})
 
 	refuseStart := func(t *testing.T, reason string, args ...string) {
 		out, err := s.run(append([]string{"start"}, args...)...)

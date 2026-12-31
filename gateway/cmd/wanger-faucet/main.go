@@ -37,7 +37,11 @@ func run() error {
 	perClient := flag.Int("per-client", 3, "grants for one network address in 24 hours")
 	proxies := flag.String("trusted-proxies", "", "networks of own proxies that set X-Forwarded-For")
 	origins := flag.String("origins", "", "web pages that may use the faucet, separated by commas")
+	check := flag.Bool("check", false, "ask whether the faucet on this computer serves")
 	flag.Parse()
+	if *check {
+		return api.Healthy(*listen, "/healthz")
+	}
 
 	info, err := os.Stat(*words)
 	if err != nil {
@@ -64,12 +68,12 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	client, err := wanger.Dial(ctx, wanger.Config{ChainID: *chainID, Endpoint: *grpc, Insecure: true})
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	client, err := api.Dial(ctx, wanger.Config{ChainID: *chainID, Endpoint: *grpc, Insecure: true}, log)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	f := &faucet.Faucet{
 		Client: client, Key: key, Log: log, Amount: *amount, Daily: *daily, PerClient: *perClient,
 		ClientOf: func(r *http.Request) string { return api.ClientAddress(r, trusted) },

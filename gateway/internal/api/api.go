@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
@@ -895,4 +896,40 @@ func (s *server) nodeProxy() (http.Handler, error) {
 		}
 		proxy.ServeHTTP(w, r)
 	}), nil
+}
+
+// Healthy asks a program of this module on this computer whether it serves. For health checks in images without a shell.
+func Healthy(address, path string) error {
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	client := http.Client{Timeout: 4 * time.Second}
+	res, err := client.Get("http://127.0.0.1:" + port + path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %d", res.StatusCode)
+	}
+	return nil
+}
+
+// Dial connects to a node and waits for it for a while: a new chain has no state before its first block.
+func Dial(ctx context.Context, cfg wanger.Config, log *slog.Logger) (*wanger.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	for {
+		client, err := wanger.Dial(ctx, cfg)
+		if err == nil || wanger.CodeOf(err) != wanger.Unavailable {
+			return client, err
+		}
+		log.Warn("waiting for the node", "error", err)
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
