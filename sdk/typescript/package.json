@@ -1,0 +1,35 @@
+{
+  "name": "@wanger/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for the Wanger network. Test networks only.",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "repository": { "type": "git", "url": "git+https://github.com/arazshirafkan/Wanger-blockchain.git", "directory": "sdk/typescript" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./credentials": { "types": "./dist/credentials.d.ts", "default": "./dist/credentials.js" }
+  },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "generate": "buf generate",
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@scure/base": "2.5.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/bip39": "2.5.0",
+    "@sd-jwt/sd-jwt-vc": "0.25.2"
+  },
+  "devDependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "@types/node": "^22",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

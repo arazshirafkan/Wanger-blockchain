@@ -50,8 +50,13 @@ for i in $NODES; do
   new_key "operator$i" "$(home "$i")"
 done
 mkdir -p "$ACCOUNTS"
-new_key alice "$ACCOUNTS"
-new_key bob "$ACCOUNTS"
+# Recovery phrases of the two TEST accounts, for programs that sign without wangerd.
+for name in alice bob; do
+  "$WANGERD" keys add "$name" --home "$ACCOUNTS" --keyring-backend test --output json 2>/dev/null |
+    sed -n 's/.*"mnemonic":"\([^"]*\)".*/\1/p' > "$ACCOUNTS/$name.mnemonic"
+  chmod 600 "$ACCOUNTS/$name.mnemonic"
+  [ -s "$ACCOUNTS/$name.mnemonic" ] || { echo "no recovery phrase for $name" >&2; exit 1; }
+done
 
 # Test-only allocations.
 "$WANGERD" genesis apply-network "$NETWORK" --home "$(home 0)"

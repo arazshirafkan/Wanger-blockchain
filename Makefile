@@ -26,7 +26,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-load test-soak lint fmt vuln verify docker \
+.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade
 
 help: ## Show this list
@@ -81,6 +81,18 @@ build/tools/relayer: ## A relayer of another project, for the test only
 test-ibc: build build/tools/relayer ## Real processes: two networks and a relayer (about 3 minutes)
 	cd chain && RELAYER=$(CURDIR)/build/tools/relayer $(E2E) -run 'TestIBC'
 
+test-sdk: build sdk-tools ## The three SDKs against a real network
+	cd sdk/go && ../../scripts/with_network.sh go test -count=1 ./...
+	cd sdk/typescript && npm run check && ../../scripts/with_network.sh npm test
+	cd sdk/python && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy && ../../scripts/with_network.sh .venv/bin/pytest -q
+
+sdk-tools: ## Install the packages of the TypeScript and Python parts
+	npm ci --ignore-scripts
+	cd sdk/python && python3 -m venv .venv && .venv/bin/pip install -q -r requirements.lock && .venv/bin/pip install -q --no-deps -e .
+
+test-gateway: build ## Gateway and faucet against a real network
+	cd gateway && go vet ./... && go test ./internal/... && ../scripts/with_network.sh go test -count=1 .
+
 test-load: build ## Measure rates, RPC clients, faults and limits on this computer (about 15 minutes)
 	cd chain && $(LOADTEST) -timeout 60m -run '$(LOAD)' ./tests/e2e
 
@@ -88,7 +100,7 @@ test-soak: build ## A steady load for LOAD_SOAK, by default one hour
 	cd chain && LOAD_SOAK=$(LOAD_SOAK) $(LOADTEST) -timeout 8h -run TestLoadSoak ./tests/e2e
 
 lint: ## Formatting, go vet and static analysis
-	cd chain && go mod tidy -diff && go run $(GOLANGCI) run ./...
+	for dir in chain sdk/go gateway; do (cd $$dir && go mod tidy -diff && go run $(GOLANGCI) run ./...) || exit 1; done
 
 proto: ## Generate Go code from chain/proto
 	scripts/proto.sh

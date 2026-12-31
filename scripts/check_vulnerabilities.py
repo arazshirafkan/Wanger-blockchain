@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run govulncheck on the chain and fail on every reachable vulnerability that has no accepted reason here.
+"""Run govulncheck on the Go programs and fail on every reachable vulnerability that has no accepted reason here.
 
 Usage: check_vulnerabilities.py <govulncheck package@version>
 """
@@ -30,26 +30,28 @@ if "github.com/ProtonMail/go-crypto/openpgp/armor " not in listing:
     sys.exit("the OpenPGP adapter does not use the maintained package any more")
 print("no unmaintained OpenPGP code is compiled in")
 
-run = subprocess.run(["go", "run", sys.argv[1], "-format", "json", "./..."], cwd=chain, capture_output=True, text=True)
-if run.returncode:
-    sys.exit(run.stderr or "govulncheck failed")
+summaries, reachable = {}, {}
+for module in (chain, chain.parent / "gateway"):  # the gateway contains the Go SDK
+    run = subprocess.run(["go", "run", sys.argv[1], "-format", "json", "./..."], cwd=module, capture_output=True, text=True)
+    if run.returncode:
+        sys.exit(run.stderr or "govulncheck failed")
 
-summaries, reachable, position = {}, {}, 0
-decoder, text = json.JSONDecoder(), run.stdout
-while position < len(text):
-    if text[position].isspace():
-        position += 1
-        continue
-    message, position = decoder.raw_decode(text, position)
-    if "osv" in message:
-        summaries[message["osv"]["id"]] = message["osv"].get("summary", "")
-    finding = message.get("finding")
-    # The first frame names a function only when our code can reach it.
-    if finding and finding["trace"][0].get("function"):
-        reachable[finding["osv"]] = finding.get("fixed_version", "no fix")
+    decoder, text, position, found = json.JSONDecoder(), run.stdout, 0, False
+    while position < len(text):
+        if text[position].isspace():
+            position += 1
+            continue
+        message, position = decoder.raw_decode(text, position)
+        if "osv" in message:
+            found = True
+            summaries[message["osv"]["id"]] = message["osv"].get("summary", "")
+        finding = message.get("finding")
+        # The first frame names a function only when our code can reach it.
+        if finding and finding["trace"][0].get("function"):
+            reachable[finding["osv"]] = finding.get("fixed_version", "no fix")
+    if not found:
+        sys.exit(f"govulncheck returned no data for {module.name}")
 
-if not summaries:
-    sys.exit("govulncheck returned no data")
 new = [i for i in sorted(reachable) if i not in ACCEPTED]
 for i in sorted(reachable):
     print(f"{'ACCEPTED' if i in ACCEPTED else 'NEW     '} {i} fixed in: {reachable[i]} | {summaries.get(i, '')}")

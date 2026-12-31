@@ -1,0 +1,34 @@
+version: v2
+clean: true
+inputs:
+  - module: buf.build/cosmos/cosmos-sdk:v0.50.0
+    types:
+      - cosmos.tx.v1beta1.TxRaw
+      - cosmos.tx.v1beta1.TxBody
+      - cosmos.tx.v1beta1.AuthInfo
+      - cosmos.tx.v1beta1.SignDoc
+      - cosmos.crypto.secp256k1.PubKey
+      - cosmos.bank.v1beta1.MsgSend
+      - cosmos.staking.v1beta1.MsgDelegate
+      - cosmos.staking.v1beta1.MsgUndelegate
+      - cosmos.staking.v1beta1.MsgBeginRedelegate
+      - cosmos.distribution.v1beta1.MsgWithdrawDelegatorReward
+      - cosmos.gov.v1.MsgVote
+  - directory: ../../chain/proto
+    types:
+      - wanger.identity.v1.MsgCreateDid
+      - wanger.identity.v1.MsgUpdateDid
+      - wanger.identity.v1.MsgDeactivateDid
+      - wanger.identity.v1.MsgRevokeCredential
+      - wanger.assets.v1.MsgCreateCollection
+      - wanger.assets.v1.MsgUpdateCollection
+      - wanger.assets.v1.MsgRegisterAsset
+      - wanger.assets.v1.MsgApproveTransfer
+      - wanger.assets.v1.MsgTransferAsset
+      - wanger.assets.v1.MsgSetFrozen
+      - wanger.assets.v1.MsgRetireAsset
+plugins:
+  - local: ../../node_modules/.bin/protoc-gen-es
+    out: src/gen
+    opt: [target=ts, import_extension=js]
+    include_imports: true

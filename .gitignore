@@ -11,3 +11,8 @@ keyring-*/
 *.key
 coverage.out
 __pycache__/
+node_modules/
+dist/
+.venv/
+*.mnemonic
+test-results/
