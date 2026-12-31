@@ -9,6 +9,7 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	dbm "github.com/cosmos/cosmos-db"
+	transfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
 	"github.com/stretchr/testify/require"
 
 	"cosmossdk.io/log/v2"
@@ -97,7 +98,7 @@ func TestRejectedTransactions(t *testing.T) {
 		"sequence from the future":    {change: func(o *txOpts) { o.sequence++ }, want: sdkerrors.ErrWrongSequence},
 		"fee above the balance":       {change: func(o *txOpts) { o.fee = wang(startFunds + 1) }, want: sdkerrors.ErrInsufficientFunds},
 		"fee in an unknown token": {
-			change: func(o *txOpts) { o.fee = sdk.NewCoins(sdk.NewInt64Coin("other", 1)) }, want: sdkerrors.ErrInsufficientFunds,
+			change: func(o *txOpts) { o.fee = sdk.NewCoins(sdk.NewInt64Coin("other", testFee)) }, want: sdkerrors.ErrInsufficientFee,
 		},
 		"amount above the balance": {
 			msg: func(c *testChain) sdk.Msg { return c.send(0, 1, startFunds) }, want: sdkerrors.ErrInsufficientFunds, feePaid: true,
@@ -182,11 +183,20 @@ func TestMempoolEnforcesTheFeeFloor(t *testing.T) {
 	require.Zero(t, check(5_000).Code)
 }
 
-func TestNobodyCanMint(t *testing.T) {
+func TestNobodyCanMintTheNativeToken(t *testing.T) {
 	for name, perms := range app.GetMaccPerms() {
-		require.NotContains(t, perms, authtypes.Minter, "module account %s", name)
+		if name != transfertypes.ModuleName {
+			require.NotContains(t, perms, authtypes.Minter, "module account %s", name)
+		}
 	}
 	c := newChain(t)
+	// IBC mints vouchers for tokens of other chains, and nothing else.
+	mint := func(denom string) error {
+		return c.app.TransferKeeper.BankKeeper.MintCoins(c.ctx(), transfertypes.ModuleName, sdk.NewCoins(sdk.NewInt64Coin(denom, 1)))
+	}
+	require.ErrorContains(t, mint(app.BaseDenom), "must not mint")
+	require.ErrorContains(t, mint("ibcx"), "must not mint")
+	require.NoError(t, mint(transfertypes.NewDenom("other", transfertypes.NewHop("transfer", "channel-0")).IBCDenom()))
 	require.Panics(t, func() {
 		_ = c.app.BankKeeper.MintCoins(c.ctx(), "gov", wang(1))
 	})
@@ -257,7 +267,7 @@ func TestInvalidGenesisIsRefused(t *testing.T) {
 				}
 			}()
 			_, err = c.app.InitChain(&abci.RequestInitChain{
-				ChainId: testChainID, ConsensusParams: simtestutil.DefaultConsensusParams, AppStateBytes: state, InitialHeight: 1,
+				ChainId: testChainID, ConsensusParams: testConsensusParams(), AppStateBytes: state, InitialHeight: 1,
 			})
 		}()
 		return err

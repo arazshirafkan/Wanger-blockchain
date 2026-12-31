@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestUpgradeRehearsal(t *testing.T) {
 	bob := n.address(n.accounts(), "bob")
 	n.mustTx(n.nodes[0], n.accounts(), "alice", "bank", "send", "alice", bob, "1234uwang")
 	late := n.nodes[3]
-	height := n.scheduleUpgrade(80)
+	height := n.scheduleUpgrade(rehearsalPlan, 80)
 
 	n.step("a release that is started too early stops by itself", func(t *testing.T) {
 		n.stop(late)
@@ -42,7 +43,7 @@ func TestUpgradeRehearsal(t *testing.T) {
 	var before string
 	var bobBefore int64
 	n.step("all validators stop at the same height with the same state", func(t *testing.T) {
-		before = n.waitHalt(height)
+		before = n.waitHalt(rehearsalPlan, height)
 		bobBefore = n.balance(n.nodes[0], bob)
 	})
 
@@ -116,8 +117,8 @@ func TestUpgradeAbandoned(t *testing.T) {
 	t.Parallel()
 	defective := otherBinary(t, "WANGERD_V2_DEFECT")
 	n := newNetwork(t, 31000)
-	height := n.scheduleUpgrade(60)
-	before := n.waitHalt(height)
+	height := n.scheduleUpgrade(rehearsalPlan, 60)
+	before := n.waitHalt(rehearsalPlan, height)
 
 	n.step("the defective release cannot go on", func(t *testing.T) {
 		for _, node := range n.nodes {
@@ -152,22 +153,86 @@ func TestUpgradeAbandoned(t *testing.T) {
 	})
 }
 
-func otherBinary(t *testing.T, variable string) string {
-	t.Helper()
-	path := os.Getenv(variable)
-	require.NotEmpty(t, path, "set %s, or run the test with make", variable)
-	return path
+// TestUpgradeFromTheFirstVersion runs the real upgrade "v2" on a network that was created and
+// used with the last version before it (V1_COMMIT in the Makefile).
+func TestUpgradeFromTheFirstVersion(t *testing.T) {
+	t.Parallel()
+	n := newNetworkOf(t, otherBinary(t, "WANGERD_V1"), 32000)
+	next := otherBinary(t, "WANGERD")
+	node, alice, bob := n.nodes[0], n.address(n.accounts(), "alice"), n.address(n.accounts(), "bob")
+	validator := n.address(n.nodes[1].home, "operator1", "--bech", "val")
+	n.mustTx(node, n.accounts(), "alice", "staking", "delegate", validator, "5000000uwang")
+	n.mustTx(node, n.accounts(), "alice", "feegrant", "grant", alice, bob, "--spend-limit", "100000uwang")
+	height := n.scheduleUpgrade("v2", 60)
+	n.waitHalt("v2", height)
+	before, err := n.stateSummary(node, alice, bob)
+	require.NoError(t, err)
+
+	n.step("the state of the first version is unchanged", func(t *testing.T) {
+		for _, node := range n.nodes {
+			n.kill(node)
+			node.bin = next
+			n.start(node)
+		}
+		n.bin = next
+		n.waitHeight(node, height+2)
+		after, err := n.stateSummary(node, alice, bob)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+		n.requireAgreement(n.nodes...)
+	})
+	n.step("the new modules work and have safe settings", func(t *testing.T) {
+		require.Contains(t, n.must(node.home, "query", "fees", "params", "--node", tcp(node), "-o", "json"), `"0.025000000000000000uwang"`)
+		require.Regexp(t, `\[\s*"07-tendermint"\s*\]`, n.must(node.home, "query", "ibc", "client", "params", "--node", tcp(node), "-o", "json"))
+		var transfer struct {
+			Params map[string]bool `json:"params"`
+		}
+		require.NoError(t, n.query(node, &transfer, "ibc-transfer", "params"))
+		require.False(t, transfer.Params["send_enabled"] || transfer.Params["receive_enabled"])
+		n.mustTx(n.nodes[2], n.accounts(), "alice", "assets", "create-collection", "after-upgrade", "--policy", "open", "--metadata", "{}")
+		n.mustTx(n.nodes[2], n.accounts(), "alice", "assets", "register-asset", "after-upgrade", "one", bob, "--metadata", "{}")
+		n.requireAgreement(n.nodes...)
+	})
+	n.step("the state can be exported and is valid", func(t *testing.T) {
+		n.stop(node)
+		file := filepath.Join(n.dir, "exported.json")
+		n.must(node.home, "export", "--output-document", file)
+		n.must(node.home, "genesis", "validate", file)
+		n.start(node)
+		n.waitHeight(node, n.height(n.nodes[1]))
+		n.requireAgreement(n.nodes...)
+	})
+}
+
+// stateSummary returns what the users own, in a form that can be compared.
+func (n *network) stateSummary(node *node, users ...string) (string, error) {
+	var out strings.Builder
+	for _, args := range [][]string{
+		{"bank", "balances", users[0]},
+		{"bank", "balances", users[1]},
+		{"bank", "total"},
+		{"staking", "delegations", users[0]},
+		{"staking", "validators"},
+		{"feegrant", "grants-by-grantee", users[1]},
+	} {
+		bz, err := n.run(node.home, append(append([]string{"query"}, args...), "--node", tcp(node), "-o", "json")...)
+		if err != nil {
+			return "", err
+		}
+		out.Write(bz)
+	}
+	return out.String(), nil
 }
 
 // scheduleUpgrade lets the validators vote for the plan and returns its height.
-func (n *network) scheduleUpgrade(blocksAhead int64) int64 {
+func (n *network) scheduleUpgrade(name string, blocksAhead int64) int64 {
 	n.t.Helper()
 	height := n.height(n.nodes[0]) + blocksAhead
 	proposal, err := json.Marshal(map[string]any{
 		"title": "Rehearse an upgrade", "summary": "Test proposal", "metadata": "", "deposit": "10000000uwang",
 		"messages": []any{map[string]any{
 			"@type": "/cosmos.upgrade.v1beta1.MsgSoftwareUpgrade", "authority": n.moduleAddress("gov"),
-			"plan": map[string]any{"name": rehearsalPlan, "height": fmt.Sprint(height), "info": "rehearsal"},
+			"plan": map[string]any{"name": name, "height": fmt.Sprint(height), "info": "rehearsal"},
 		}},
 	})
 	require.NoError(n.t, err)
@@ -186,7 +251,7 @@ func (n *network) scheduleUpgrade(blocksAhead int64) int64 {
 		if err := n.query(n.nodes[0], &res, "upgrade", "plan"); err != nil {
 			return err
 		}
-		if res.Plan.Name != rehearsalPlan {
+		if res.Plan.Name != name {
 			return fmt.Errorf("plan is %q", res.Plan.Name)
 		}
 		return nil
@@ -196,11 +261,11 @@ func (n *network) scheduleUpgrade(blocksAhead int64) int64 {
 }
 
 // waitHalt waits until all nodes stopped before the upgrade block and returns the state hash they agree on.
-func (n *network) waitHalt(height int64) string {
+func (n *network) waitHalt(name string, height int64) string {
 	n.t.Helper()
 	var hash string
 	for _, node := range n.nodes {
-		n.waitLog(node, fmt.Sprintf("UPGRADE %q NEEDED at height: %d", rehearsalPlan, height))
+		n.waitLog(node, fmt.Sprintf("UPGRADE %q NEEDED at height: %d", name, height))
 		var info struct {
 			Response struct {
 				Height string `json:"last_block_height"`

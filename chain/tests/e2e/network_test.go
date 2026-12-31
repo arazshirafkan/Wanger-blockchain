@@ -40,6 +40,7 @@ type network struct {
 	t        *testing.T
 	bin, dir string
 	basePort int
+	id       string
 	nodes    []*node
 	extra    int
 }
@@ -53,16 +54,26 @@ func longWindow(genesis string) string {
 // newNetwork creates and starts four validators with their own ports.
 func newNetwork(t *testing.T, basePort int, changeGenesis ...func(string) string) *network {
 	t.Helper()
-	bin := os.Getenv("WANGERD")
-	require.NotEmpty(t, bin, "set WANGERD to the wangerd binary")
-	n := &network{t: t, bin: bin, dir: t.TempDir(), basePort: basePort}
+	return newNetworkOf(t, otherBinary(t, "WANGERD"), basePort, changeGenesis...)
+}
+
+// newNetworkOf starts the network with a certain version of wangerd.
+func newNetworkOf(t *testing.T, bin string, basePort int, changeGenesis ...func(string) string) *network {
+	t.Helper()
+	return newNetworkIn(t, "integration", bin, basePort, changeGenesis...)
+}
+
+// newNetworkIn also chooses the profile of the network, and with it the chain id.
+func newNetworkIn(t *testing.T, profile, bin string, basePort int, changeGenesis ...func(string) string) *network {
+	t.Helper()
+	n := &network{t: t, bin: bin, dir: t.TempDir(), basePort: basePort, id: "wanger-" + profile + "-1"}
 
 	// Linux gives ports from 32768 on to outgoing connections, which could take one of ours.
 	require.LessOrEqual(t, basePort, 32000)
 	script, err := filepath.Abs("../../../devnet/scripts/init.sh")
 	require.NoError(t, err)
 	cmd := exec.Command("sh", script)
-	cmd.Env = append(os.Environ(), "NETWORK=integration", "LAYOUT=native", "OUT="+n.dir, "BASE_PORT="+strconv.Itoa(basePort))
+	cmd.Env = append(os.Environ(), "WANGERD="+bin, "NETWORK="+profile, "LAYOUT=native", "OUT="+n.dir, "BASE_PORT="+strconv.Itoa(basePort))
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
 
@@ -173,6 +184,13 @@ func (n *network) run(home string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+func otherBinary(t *testing.T, variable string) string {
+	t.Helper()
+	path := os.Getenv(variable)
+	require.NotEmpty(t, path, "set %s, or run the test with make", variable)
+	return path
+}
+
 func (n *network) command(args ...string) *exec.Cmd { return exec.Command(n.bin, args...) }
 
 func (n *network) must(home string, args ...string) string {
@@ -209,7 +227,7 @@ type txResult struct {
 func (n *network) tx(node *node, home, from string, args ...string) txResult {
 	n.t.Helper()
 	args = append(append([]string{"tx"}, args...), "--from", from, "--fees", fees, "--gas", "200000", "--yes", "-o", "json",
-		"--keyring-backend", "test", "--chain-id", chainID, "--node", tcp(node))
+		"--keyring-backend", "test", "--chain-id", n.id, "--node", tcp(node))
 	var res txResult
 	require.NoError(n.t, json.Unmarshal([]byte(n.must(home, args...)), &res))
 	if res.Code != 0 { // refused by the mempool

@@ -80,3 +80,17 @@ func TestCheckFindsChangedParameters(t *testing.T) {
 	_, err = p.Check(a.AppCodec(), a.TxConfig(), a.BasicModuleManager, doc)
 	require.ErrorContains(t, err, "consensus parameters differ")
 }
+
+// Since SDK v0.54 a consensus parameter can name an account that controls the parameters of the standard modules
+// instead of governance. No genesis of a Wanger network may have such an administrator.
+func TestCheckFindsAHiddenAdministrator(t *testing.T) {
+	a := newApp(t)
+	p, err := networks.Get("testnet")
+	require.NoError(t, err)
+	doc := newDoc(t, a, p.ChainID)
+	require.NoError(t, p.Apply(a.AppCodec(), doc))
+	require.Empty(t, doc.Consensus.Params.Authority.Authority)
+	doc.Consensus.Params.Authority.Authority = "wanger1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqcup3ec"
+	_, err = p.Check(a.AppCodec(), a.TxConfig(), a.BasicModuleManager, doc)
+	require.ErrorContains(t, err, "consensus parameters differ")
+}

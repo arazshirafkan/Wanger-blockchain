@@ -2,12 +2,14 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"math/rand"
 	"testing"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cmttypes "github.com/cometbft/cometbft/types"
 	dbm "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/require"
@@ -16,11 +18,15 @@ import (
 	sdkmath "cosmossdk.io/math"
 
 	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/client"
+	clienttx "github.com/cosmos/cosmos-sdk/client/tx"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	"github.com/cosmos/cosmos-sdk/testutil/mock"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/tx/signing"
+	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
@@ -114,12 +120,19 @@ func (f fixture) start(t testing.TB, opts ...func(*baseapp.BaseApp)) *testChain 
 	c := &testChain{t: t, db: dbm.NewMemDB(), home: t.TempDir(), valSet: f.valSet, keys: f.keys, now: f.time}
 	c.open(opts...)
 	_, err := c.app.InitChain(&abci.RequestInitChain{
-		ChainId: testChainID, Time: f.time, ConsensusParams: simtestutil.DefaultConsensusParams,
+		ChainId: testChainID, Time: f.time, ConsensusParams: testConsensusParams(),
 		AppStateBytes: f.state, InitialHeight: 1,
 	})
 	require.NoError(t, err)
 	c.block()
 	return c
+}
+
+// testConsensusParams are the ones of the SDK, without the account of a Cosmos chain that they make the authority.
+func testConsensusParams() *cmtproto.ConsensusParams {
+	params := *simtestutil.DefaultConsensusParams
+	params.Authority = nil
+	return &params
 }
 
 func newChain(t testing.TB, opts ...func(*baseapp.BaseApp)) *testChain {
@@ -163,6 +176,11 @@ func (c *testChain) lastCommit() abci.CommitInfo {
 
 func (c *testChain) ctx() sdk.Context { return c.app.NewContext(true) }
 
+// uncached writes to the committed state, as a vote would do.
+func (c *testChain) uncached() sdk.Context {
+	return sdk.NewContext(c.app.CommitMultiStore(), cmtproto.Header{Height: c.app.LastBlockHeight()}, false, log.NewNopLogger())
+}
+
 func (c *testChain) addr(i int) sdk.AccAddress { return sdk.AccAddress(c.keys[i].PubKey().Address()) }
 
 func (c *testChain) balance(i int) int64 {
@@ -193,6 +211,26 @@ func (c *testChain) tx(signer int, change func(*txOpts), msgs ...sdk.Msg) []byte
 		o.chainID, []uint64{o.number}, []uint64{o.sequence}, o.key)
 	require.NoError(c.t, err)
 	bz, err := c.app.TxConfig().TxEncoder()(tx)
+	require.NoError(c.t, err)
+	return bz
+}
+
+// sign completes a transaction with the current number and sequence of the signer.
+func (c *testChain) sign(builder client.TxBuilder, signer int) []byte {
+	c.t.Helper()
+	acc := c.app.AccountKeeper.GetAccount(c.ctx(), c.addr(signer))
+	config, key := c.app.TxConfig(), c.keys[signer]
+	empty := signing.SignatureV2{
+		PubKey: key.PubKey(), Sequence: acc.GetSequence(), Data: &signing.SingleSignatureData{SignMode: signing.SignMode_SIGN_MODE_DIRECT},
+	}
+	require.NoError(c.t, builder.SetSignatures(empty))
+	data := authsigning.SignerData{
+		Address: c.addr(signer).String(), ChainID: testChainID, AccountNumber: acc.GetAccountNumber(), Sequence: acc.GetSequence(), PubKey: key.PubKey(),
+	}
+	sig, err := clienttx.SignWithPrivKey(context.Background(), signing.SignMode_SIGN_MODE_DIRECT, data, builder, key, config, acc.GetSequence())
+	require.NoError(c.t, err)
+	require.NoError(c.t, builder.SetSignatures(sig))
+	bz, err := config.TxEncoder()(builder.GetTx())
 	require.NoError(c.t, err)
 	return bz
 }

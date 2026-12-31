@@ -7,8 +7,10 @@ COMMIT  ?= $(shell git rev-parse --verify -q HEAD 2>/dev/null || echo unknown)
 SDK     := github.com/cosmos/cosmos-sdk/version
 LDFLAGS := -s -w -buildid= -X $(SDK).Name=wanger -X $(SDK).AppName=wangerd -X $(SDK).Version=$(VERSION) -X $(SDK).Commit=$(COMMIT)
 GOBUILD := CGO_ENABLED=0 go build -mod=readonly -trimpath -buildvcs=false
+# The last commit before upgrade "v2". Test networks start with it and are upgraded to the current version.
+V1_COMMIT := a2a1ea1685199ba50fb789342eebcffcadef9fc9
 DEFECT  := github.com/arazshirafkan/Wanger-blockchain/chain/app.rehearsalDefect=yes
-E2E     := WANGERD=$(CURDIR)/build/wangerd SIGNER=$(CURDIR)/build/wanger-signer WANGERD_V2=$(CURDIR)/build/wangerd-v2 \
+E2E     := WANGERD=$(CURDIR)/build/wangerd SIGNER=$(CURDIR)/build/wanger-signer WANGERD_V1=$(CURDIR)/build/wangerd-v1 WANGERD_V2=$(CURDIR)/build/wangerd-v2 \
 	WANGERD_V2_DEFECT=$(CURDIR)/build/wangerd-v2-defect go test -tags e2e -count=1 -timeout 15m -v ./tests/e2e
 COMPOSE := docker compose -f devnet/docker-compose.yml
 MONITOR := docker compose --project-directory monitoring -f devnet/docker-compose.yml -f monitoring/docker-compose.yml
@@ -24,7 +26,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: help build build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-load test-soak lint fmt vuln verify docker \
+.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade
 
 help: ## Show this list
@@ -33,7 +35,17 @@ help: ## Show this list
 build: ## Build build/wangerd and build/wanger-signer
 	cd chain && $(GOBUILD) -ldflags '$(LDFLAGS)' -o ../build/ ./cmd/wangerd ./cmd/wanger-signer
 
-build-rehearsal: build ## Build the two test versions for the upgrade rehearsal
+build-v1: build/wangerd-v1-$(V1_COMMIT)
+
+build/wangerd-v1-$(V1_COMMIT):
+	rm -rf build/v1-src && mkdir -p build/v1-src
+	git archive $(V1_COMMIT) chain | tar -x -C build/v1-src
+	cd build/v1-src/chain && $(GOBUILD) -ldflags '-s -w -buildid= -X $(SDK).Name=wanger -X $(SDK).AppName=wangerd -X $(SDK).Version=v1 -X $(SDK).Commit=$(V1_COMMIT)' \
+		-o ../../wangerd-v1 ./cmd/wangerd
+	rm -rf build/v1-src
+	touch $@
+
+build-rehearsal: build build-v1 ## Build the other versions for the upgrade tests
 	cd chain && $(GOBUILD) -tags rehearsal -ldflags '$(LDFLAGS) -X $(SDK).Version=$(VERSION)-rehearsal-v2' \
 		-o ../build/wangerd-v2 ./cmd/wangerd
 	cd chain && $(GOBUILD) -tags rehearsal -ldflags '$(LDFLAGS) -X $(SDK).Version=$(VERSION)-rehearsal-v2-defect -X $(DEFECT)' \
@@ -63,6 +75,12 @@ test-upgrade: build-rehearsal ## Real processes: a rehearsed, a failed and an ab
 test-operations: build ## Real processes: remote signer, backup, recovery, key rotation (about 3 minutes)
 	cd chain && $(E2E) -run 'TestSigner|TestRecovery'
 
+build/tools/relayer: ## A relayer of another project, for the test only
+	GOBIN=$(CURDIR)/build/tools go install github.com/cosmos/relayer/v2@v2.6.0
+
+test-ibc: build build/tools/relayer ## Real processes: two networks and a relayer (about 3 minutes)
+	cd chain && RELAYER=$(CURDIR)/build/tools/relayer $(E2E) -run 'TestIBC'
+
 test-load: build ## Measure rates, RPC clients, faults and limits on this computer (about 15 minutes)
 	cd chain && $(LOADTEST) -timeout 60m -run '$(LOAD)' ./tests/e2e
 
@@ -72,13 +90,19 @@ test-soak: build ## A steady load for LOAD_SOAK, by default one hour
 lint: ## Formatting, go vet and static analysis
 	cd chain && go mod tidy -diff && go run $(GOLANGCI) run ./...
 
+proto: ## Generate Go code from chain/proto
+	scripts/proto.sh
+
+proto-check: ## Check that the generated code is current
+	scripts/proto.sh check
+
 fmt: ## Format the code
 	cd chain && go run $(GOLANGCI) fmt ./...
 
 vuln: ## Known vulnerabilities in code that is reachable
 	python3 scripts/check_vulnerabilities.py $(GOVULNCHECK)
 
-verify: lint build test test-e2e test-upgrade test-operations vuln ## Everything a change must pass
+verify: lint build test test-e2e test-upgrade test-operations test-ibc vuln ## Everything a change must pass
 
 docker: ## Build the node and tools images
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target node -t wanger/wangerd:devnet .

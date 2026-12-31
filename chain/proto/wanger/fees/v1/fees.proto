@@ -1,0 +1,49 @@
+syntax = "proto3";
+package wanger.fees.v1;
+
+import "amino/amino.proto";
+import "cosmos/base/v1beta1/coin.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "google/api/annotations.proto";
+
+option go_package = "github.com/arazshirafkan/Wanger-blockchain/chain/x/fees/types";
+
+// Params is the fee policy. Every validator applies it to every transaction of a block.
+message Params {
+  // min_gas_price is the lowest accepted price of one unit of gas. Its denomination is the only one accepted for fees.
+  cosmos.base.v1beta1.DecCoin min_gas_price = 1 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+}
+
+message GenesisState {
+  Params params = 1 [(gogoproto.nullable) = false];
+}
+
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  // UpdateParams changes the fee policy. Only governance can do it.
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "authority";
+  option (amino.name) = "wanger/fees/MsgUpdateParams";
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  Params params = 2 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+}
+
+message MsgUpdateParamsResponse {}
+
+service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
+    option (google.api.http).get = "/wanger/fees/v1/params";
+  }
+}
+
+message QueryParamsRequest {}
+
+message QueryParamsResponse {
+  Params params = 1 [(gogoproto.nullable) = false];
+}

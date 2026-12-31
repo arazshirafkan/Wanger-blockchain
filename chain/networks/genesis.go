@@ -7,6 +7,10 @@ import (
 	"reflect"
 
 	cmttypes "github.com/cometbft/cometbft/types"
+	"github.com/cosmos/gogoproto/proto"
+	transfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
+	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
+	ibctypes "github.com/cosmos/ibc-go/v11/modules/core/types"
 
 	sdkmath "cosmossdk.io/math"
 
@@ -22,6 +26,9 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/arazshirafkan/Wanger-blockchain/chain/app"
+	assetstypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/types"
+	feestypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/fees/types"
+	identitytypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/identity/types"
 )
 
 func (p Profile) consensusParams() *cmttypes.ConsensusParams {
@@ -81,6 +88,39 @@ func (p Profile) govParams() (govv1.Params, error) {
 	return params, params.ValidateBasic()
 }
 
+func (p Profile) feesParams() (feestypes.Params, error) {
+	price, err := sdkmath.LegacyNewDecFromStr(p.MinGasPrice)
+	if err != nil {
+		return feestypes.Params{}, fmt.Errorf("minimum gas price: %w", err)
+	}
+	params := feestypes.Params{MinGasPrice: sdk.NewDecCoinFromDec(app.BaseDenom, price)}
+	return params, params.Validate()
+}
+
+// profileModules are the modules whose parameters come from the profile.
+var profileModules = []string{
+	stakingtypes.ModuleName, slashingtypes.ModuleName, govtypes.ModuleName, feestypes.ModuleName, identitytypes.ModuleName,
+	assetstypes.ModuleName, ibcexported.ModuleName, transfertypes.ModuleName,
+}
+
+// change decodes the genesis state of a module, changes it and encodes it again.
+func change[G any, P interface {
+	*G
+	proto.Message
+}](cdc codec.JSONCodec, state app.GenesisState, module string, f func(P)) error {
+	g := P(new(G))
+	if err := cdc.UnmarshalJSON(state[module], g); err != nil {
+		return fmt.Errorf("genesis of %s: %w", module, err)
+	}
+	f(g)
+	bz, err := cdc.MarshalJSON(g)
+	if err != nil {
+		return fmt.Errorf("genesis of %s: %w", module, err)
+	}
+	state[module] = bz
+	return nil
+}
+
 // Apply writes the profile into a genesis document. Accounts, balances and
 // genesis transactions are left alone.
 func (p Profile) Apply(cdc codec.JSONCodec, doc *genutiltypes.AppGenesis) error {
@@ -92,41 +132,37 @@ func (p Profile) Apply(cdc codec.JSONCodec, doc *genutiltypes.AppGenesis) error 
 		return fmt.Errorf("decode app state: %w", err)
 	}
 
-	var (
-		staking  stakingtypes.GenesisState
-		slashing slashingtypes.GenesisState
-		gov      govv1.GenesisState
-		err      error
-	)
-	if err = cdc.UnmarshalJSON(state[stakingtypes.ModuleName], &staking); err != nil {
-		return err
-	}
-	if err = cdc.UnmarshalJSON(state[slashingtypes.ModuleName], &slashing); err != nil {
-		return err
-	}
-	if err = cdc.UnmarshalJSON(state[govtypes.ModuleName], &gov); err != nil {
-		return err
-	}
-	if staking.Params, err = p.stakingParams(); err != nil {
-		return err
-	}
-	if slashing.Params, err = p.slashingParams(); err != nil {
-		return err
-	}
-	govParams, err := p.govParams()
+	staking, err := p.stakingParams()
 	if err != nil {
 		return err
 	}
-	gov.Params = &govParams
-
-	if state[stakingtypes.ModuleName], err = cdc.MarshalJSON(&staking); err != nil {
+	slashing, err := p.slashingParams()
+	if err != nil {
 		return err
 	}
-	if state[slashingtypes.ModuleName], err = cdc.MarshalJSON(&slashing); err != nil {
+	gov, err := p.govParams()
+	if err != nil {
 		return err
 	}
-	if state[govtypes.ModuleName], err = cdc.MarshalJSON(&gov); err != nil {
+	fees, err := p.feesParams()
+	if err != nil {
 		return err
+	}
+	for _, err := range []error{
+		change(cdc, state, stakingtypes.ModuleName, func(g *stakingtypes.GenesisState) { g.Params = staking }),
+		change(cdc, state, slashingtypes.ModuleName, func(g *slashingtypes.GenesisState) { g.Params = slashing }),
+		change(cdc, state, govtypes.ModuleName, func(g *govv1.GenesisState) { g.Params = &gov }),
+		change(cdc, state, feestypes.ModuleName, func(g *feestypes.GenesisState) { g.Params = fees }),
+		change(cdc, state, identitytypes.ModuleName, func(g *identitytypes.GenesisState) { g.Params = identitytypes.DefaultGenesis().Params }),
+		change(cdc, state, assetstypes.ModuleName, func(g *assetstypes.GenesisState) { g.Params = assetstypes.DefaultGenesis().Params }),
+		change(cdc, state, ibcexported.ModuleName, func(g *ibctypes.GenesisState) { g.ClientGenesis.Params = app.IBCClientParams() }),
+		change(cdc, state, transfertypes.ModuleName, func(g *transfertypes.GenesisState) {
+			g.Params = transfertypes.NewParams(p.IBCTransfers, p.IBCTransfers)
+		}),
+	} {
+		if err != nil {
+			return err
+		}
 	}
 	if doc.AppState, err = json.MarshalIndent(state, "", "  "); err != nil {
 		return err
@@ -174,7 +210,7 @@ func (p Profile) Check(cdc codec.JSONCodec, txConfig client.TxEncodingConfig, ba
 	if err := json.Unmarshal(want.AppState, &wantState); err != nil {
 		return report, err
 	}
-	for _, name := range []string{stakingtypes.ModuleName, slashingtypes.ModuleName, govtypes.ModuleName} {
+	for _, name := range profileModules {
 		same, err := sameJSON(state[name], wantState[name])
 		if err != nil {
 			return report, err

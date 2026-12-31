@@ -1,0 +1,250 @@
+syntax = "proto3";
+package wanger.assets.v1;
+
+import "amino/amino.proto";
+import "cosmos/base/query/v1beta1/pagination.proto";
+import "cosmos/msg/v1/msg.proto";
+import "cosmos_proto/cosmos.proto";
+import "gogoproto/gogo.proto";
+import "google/api/annotations.proto";
+
+option go_package = "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/types";
+
+// Assets are unique records with one owner. They are not coins: they have no amount, no price and no market here.
+
+enum TransferPolicy {
+  TRANSFER_POLICY_UNSPECIFIED = 0;
+  // The owner transfers freely.
+  TRANSFER_POLICY_OPEN = 1;
+  // The issuer must approve each transfer first.
+  TRANSFER_POLICY_APPROVED = 2;
+  // The asset stays with its first owner.
+  TRANSFER_POLICY_NONE = 3;
+}
+
+// Metadata points to a document outside the chain.
+message Metadata {
+  // uri is https:// or ipfs://, or empty.
+  string uri = 1;
+  // sha256 is the hash of the document. It is needed when there is a uri.
+  bytes sha256 = 2;
+}
+
+message Collection {
+  string id = 1;
+  string issuer = 2 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // policy and freezable never change after creation.
+  TransferPolicy policy = 3;
+  bool freezable = 4;
+  Metadata metadata = 5 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+  // max_assets limits how many assets can ever be registered. 0: no limit.
+  uint64 max_assets = 6;
+  // registered counts all assets, also retired ones.
+  uint64 registered = 7;
+  // closed: no more assets, for ever.
+  bool closed = 8;
+}
+
+message Asset {
+  string collection_id = 1;
+  string id = 2;
+  string owner = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  Metadata metadata = 4 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+  bool frozen = 5;
+  // approved_receiver may receive the asset once, under TRANSFER_POLICY_APPROVED.
+  string approved_receiver = 6 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  // retired assets have no owner and no metadata. The record stays, so that the id cannot be used again.
+  bool retired = 7;
+}
+
+message Params {
+  // registration_enabled allows new collections and assets. Transfers do not depend on it.
+  bool registration_enabled = 1;
+  uint32 max_uri_length = 2;
+  // freezing_allowed allows new collections whose issuer can freeze assets.
+  bool freezing_allowed = 3;
+}
+
+message GenesisState {
+  Params params = 1 [(gogoproto.nullable) = false];
+  repeated Collection collections = 2 [(gogoproto.nullable) = false];
+  repeated Asset assets = 3 [(gogoproto.nullable) = false];
+}
+
+service Msg {
+  option (cosmos.msg.v1.service) = true;
+
+  rpc CreateCollection(MsgCreateCollection) returns (MsgCreateCollectionResponse);
+  // UpdateCollection hands over the issuer role or closes the collection.
+  rpc UpdateCollection(MsgUpdateCollection) returns (MsgUpdateCollectionResponse);
+  rpc RegisterAsset(MsgRegisterAsset) returns (MsgRegisterAssetResponse);
+  rpc ApproveTransfer(MsgApproveTransfer) returns (MsgApproveTransferResponse);
+  rpc TransferAsset(MsgTransferAsset) returns (MsgTransferAssetResponse);
+  rpc SetFrozen(MsgSetFrozen) returns (MsgSetFrozenResponse);
+  // RetireAsset ends an asset for ever.
+  rpc RetireAsset(MsgRetireAsset) returns (MsgRetireAssetResponse);
+  rpc UpdateParams(MsgUpdateParams) returns (MsgUpdateParamsResponse);
+}
+
+message MsgCreateCollection {
+  option (cosmos.msg.v1.signer) = "issuer";
+  option (amino.name) = "wanger/assets/MsgCreateCollection";
+  string issuer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string id = 2;
+  TransferPolicy policy = 3;
+  bool freezable = 4;
+  Metadata metadata = 5 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+  uint64 max_assets = 6;
+}
+
+message MsgCreateCollectionResponse {}
+
+message MsgUpdateCollection {
+  option (cosmos.msg.v1.signer) = "issuer";
+  option (amino.name) = "wanger/assets/MsgUpdateCollection";
+  string issuer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string id = 2;
+  // new_issuer is empty to keep the issuer.
+  string new_issuer = 3 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  bool close = 4;
+}
+
+message MsgUpdateCollectionResponse {}
+
+message MsgRegisterAsset {
+  option (cosmos.msg.v1.signer) = "issuer";
+  option (amino.name) = "wanger/assets/MsgRegisterAsset";
+  string issuer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string collection_id = 2;
+  string id = 3;
+  string owner = 4 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  Metadata metadata = 5 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+}
+
+message MsgRegisterAssetResponse {}
+
+message MsgApproveTransfer {
+  option (cosmos.msg.v1.signer) = "issuer";
+  option (amino.name) = "wanger/assets/MsgApproveTransfer";
+  string issuer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string collection_id = 2;
+  string id = 3;
+  // receiver is empty to withdraw an approval.
+  string receiver = 4 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+message MsgApproveTransferResponse {}
+
+message MsgTransferAsset {
+  option (cosmos.msg.v1.signer) = "owner";
+  option (amino.name) = "wanger/assets/MsgTransferAsset";
+  string owner = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string collection_id = 2;
+  string id = 3;
+  string receiver = 4 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+}
+
+message MsgTransferAssetResponse {}
+
+message MsgSetFrozen {
+  option (cosmos.msg.v1.signer) = "issuer";
+  option (amino.name) = "wanger/assets/MsgSetFrozen";
+  string issuer = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string collection_id = 2;
+  string id = 3;
+  bool frozen = 4;
+}
+
+message MsgSetFrozenResponse {}
+
+message MsgRetireAsset {
+  option (cosmos.msg.v1.signer) = "owner";
+  option (amino.name) = "wanger/assets/MsgRetireAsset";
+  string owner = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string collection_id = 2;
+  string id = 3;
+}
+
+message MsgRetireAssetResponse {}
+
+message MsgUpdateParams {
+  option (cosmos.msg.v1.signer) = "authority";
+  option (amino.name) = "wanger/assets/MsgUpdateParams";
+  string authority = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  Params params = 2 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+}
+
+message MsgUpdateParamsResponse {}
+
+service Query {
+  rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/params";
+  }
+  rpc Collections(QueryCollectionsRequest) returns (QueryCollectionsResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/collections";
+  }
+  rpc Collection(QueryCollectionRequest) returns (QueryCollectionResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/collections/{id}";
+  }
+  rpc Assets(QueryAssetsRequest) returns (QueryAssetsResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/collections/{collection_id}/assets";
+  }
+  rpc Asset(QueryAssetRequest) returns (QueryAssetResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/collections/{collection_id}/assets/{id}";
+  }
+  rpc AssetsByOwner(QueryAssetsByOwnerRequest) returns (QueryAssetsByOwnerResponse) {
+    option (google.api.http).get = "/wanger/assets/v1/owners/{owner}/assets";
+  }
+}
+
+message QueryParamsRequest {}
+
+message QueryParamsResponse {
+  Params params = 1 [(gogoproto.nullable) = false];
+}
+
+message QueryCollectionsRequest {
+  cosmos.base.query.v1beta1.PageRequest pagination = 1;
+}
+
+message QueryCollectionsResponse {
+  repeated Collection collections = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+message QueryCollectionRequest {
+  string id = 1;
+}
+
+message QueryCollectionResponse {
+  Collection collection = 1 [(gogoproto.nullable) = false];
+}
+
+message QueryAssetsRequest {
+  string collection_id = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+message QueryAssetsResponse {
+  repeated Asset assets = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}
+
+message QueryAssetRequest {
+  string collection_id = 1;
+  string id = 2;
+}
+
+message QueryAssetResponse {
+  Asset asset = 1 [(gogoproto.nullable) = false];
+}
+
+message QueryAssetsByOwnerRequest {
+  string owner = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+
+message QueryAssetsByOwnerResponse {
+  repeated Asset assets = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+}

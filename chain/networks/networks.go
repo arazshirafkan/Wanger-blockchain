@@ -46,6 +46,11 @@ type Profile struct {
 	// MinDeposit and ExpeditedMinDeposit are in the base denomination.
 	MinDeposit          int64
 	ExpeditedMinDeposit int64
+
+	// MinGasPrice is the lowest fee per unit of gas that validators accept in a block, as a decimal of the base denomination.
+	MinGasPrice string
+	// IBCTransfers allows token transfers to and from other chains.
+	IBCTransfers bool
 }
 
 const wang = 1_000_000 // base units in one display unit
@@ -60,6 +65,7 @@ var profiles = map[string]Profile{
 		SlashDoubleSign: "0.05", SlashDowntime: "0.0001",
 		DepositPeriod: time.Minute, VotingPeriod: time.Minute, ExpeditedVotingPeriod: 30 * time.Second,
 		MinDeposit: 10 * wang, ExpeditedMinDeposit: 50 * wang,
+		MinGasPrice: "0.025", IBCTransfers: true,
 	},
 	// integration: for automated tests. Short enough to watch voting and unbonding in a test
 	// run; the SDK does not accept a jail time under one minute.
@@ -71,6 +77,7 @@ var profiles = map[string]Profile{
 		SlashDoubleSign: "0.05", SlashDowntime: "0.0001",
 		DepositPeriod: 20 * time.Second, VotingPeriod: 15 * time.Second, ExpeditedVotingPeriod: 8 * time.Second,
 		MinDeposit: 10 * wang, ExpeditedMinDeposit: 50 * wang,
+		MinGasPrice: "0.025", IBCTransfers: true,
 	},
 	// testnet: proposal for a public testnet, with timings like a real network. Not launched.
 	"testnet": {
@@ -81,6 +88,8 @@ var profiles = map[string]Profile{
 		SlashDoubleSign: "0.05", SlashDowntime: "0.0001",
 		DepositPeriod: 2 * 24 * time.Hour, VotingPeriod: 2 * 24 * time.Hour, ExpeditedVotingPeriod: 24 * time.Hour,
 		MinDeposit: 100 * wang, ExpeditedMinDeposit: 500 * wang,
+		// Transfers to other chains need a vote first.
+		MinGasPrice: "0.025", IBCTransfers: false,
 	},
 }
 

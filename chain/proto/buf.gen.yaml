@@ -1,0 +1,9 @@
+# make proto. The tools are pinned in the Makefile.
+version: v2
+plugins:
+  - local: protoc-gen-gocosmos
+    out: .gen
+    opt: [plugins=grpc, Mgoogle/protobuf/any.proto=github.com/cosmos/gogoproto/types/any]
+  - local: protoc-gen-grpc-gateway
+    out: .gen
+    opt: [logtostderr=true, allow_colon_final_segments=true]

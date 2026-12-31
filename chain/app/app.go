@@ -6,13 +6,28 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	dbm "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/gogoproto/proto"
+	ratelimiting "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting"
+	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
+	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
+	"github.com/cosmos/ibc-go/v11/modules/apps/transfer"
+	ibctransferkeeper "github.com/cosmos/ibc-go/v11/modules/apps/transfer/keeper"
+	ibctransfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
+	ibc "github.com/cosmos/ibc-go/v11/modules/core"
+	porttypes "github.com/cosmos/ibc-go/v11/modules/core/05-port/types"
+	ibcante "github.com/cosmos/ibc-go/v11/modules/core/ante"
+	ibcapi "github.com/cosmos/ibc-go/v11/modules/core/api"
+	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
+	ibckeeper "github.com/cosmos/ibc-go/v11/modules/core/keeper"
+	ibctm "github.com/cosmos/ibc-go/v11/modules/light-clients/07-tendermint"
 	"github.com/spf13/cast"
 
 	autocliv1 "cosmossdk.io/api/cosmos/autocli/v1"
@@ -85,12 +100,23 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/upgrade"
 	upgradekeeper "github.com/cosmos/cosmos-sdk/x/upgrade/keeper"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+
+	"github.com/arazshirafkan/Wanger-blockchain/chain/x/assets"
+	assetskeeper "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/keeper"
+	assetstypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/types"
+	"github.com/arazshirafkan/Wanger-blockchain/chain/x/fees"
+	feeskeeper "github.com/arazshirafkan/Wanger-blockchain/chain/x/fees/keeper"
+	feestypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/fees/types"
+	"github.com/arazshirafkan/Wanger-blockchain/chain/x/identity"
+	identitykeeper "github.com/arazshirafkan/Wanger-blockchain/chain/x/identity/keeper"
+	identitytypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/identity/types"
 )
 
 const appName = "wanger"
 
-// maccPerms lists the module accounts. No account holds authtypes.Minter, so
-// supply cannot grow after genesis without a software upgrade (ADR-0005).
+// maccPerms lists the module accounts. Only the IBC transfer account may mint,
+// and only vouchers for tokens of other chains (onlyVouchers), so the supply of
+// the native token cannot grow after genesis without a software upgrade (ADR-0005).
 var maccPerms = map[string][]string{
 	authtypes.FeeCollectorName:          nil,
 	distrtypes.ModuleName:               nil,
@@ -98,6 +124,17 @@ var maccPerms = map[string][]string{
 	stakingtypes.NotBondedPoolName:      {authtypes.Burner, authtypes.Staking},
 	stakingtypes.KeyRotationFeePoolName: {authtypes.Burner},
 	govtypes.ModuleName:                 {authtypes.Burner},
+	ibctransfertypes.ModuleName:         {authtypes.Minter, authtypes.Burner},
+}
+
+// onlyVouchers makes the bank refuse to mint anything but IBC vouchers.
+func onlyVouchers(_ context.Context, coins sdk.Coins) error {
+	for _, coin := range coins {
+		if !strings.HasPrefix(coin.Denom, ibctransfertypes.DenomPrefix+"/") {
+			return fmt.Errorf("the transfer module must not mint %s", coin.Denom)
+		}
+	}
+	return nil
 }
 
 var (
@@ -132,6 +169,16 @@ type App struct {
 	// supplementary keepers
 	FeeGrantKeeper feegrantkeeper.Keeper
 	AuthzKeeper    authzkeeper.Keeper
+
+	// Wanger modules
+	FeesKeeper     feeskeeper.Keeper
+	IdentityKeeper identitykeeper.Keeper
+	AssetsKeeper   assetskeeper.Keeper
+
+	// IBC
+	IBCKeeper       *ibckeeper.Keeper
+	TransferKeeper  *ibctransferkeeper.Keeper
+	RateLimitKeeper *ratelimitkeeper.Keeper
 
 	// the module manager
 	ModuleManager      *module.Manager
@@ -196,6 +243,12 @@ func New(
 		feegrant.StoreKey,
 		evidencetypes.StoreKey,
 		authzkeeper.StoreKey,
+		feestypes.StoreKey,
+		identitytypes.StoreKey,
+		assetstypes.StoreKey,
+		ibcexported.StoreKey,
+		ibctransfertypes.StoreKey,
+		ratelimittypes.StoreKey,
 	)
 	addUpgradeStores(keys)
 
@@ -349,6 +402,30 @@ func New(
 	)
 	app.EvidenceKeeper = *evidenceKeeper
 
+	governance := authtypes.NewModuleAddress(govtypes.ModuleName).String()
+	app.FeesKeeper = feeskeeper.NewKeeper(appCodec, runtime.NewKVStoreService(keys[feestypes.StoreKey]), governance)
+	app.IdentityKeeper = identitykeeper.NewKeeper(appCodec, runtime.NewKVStoreService(keys[identitytypes.StoreKey]), governance)
+	app.AssetsKeeper = assetskeeper.NewKeeper(appCodec, runtime.NewKVStoreService(keys[assetstypes.StoreKey]), governance, BlockedAddresses())
+
+	// IBC: token transfers with quotas that governance can set (ADR-0010). A packet
+	// passes channel, rate limit and transfer on its way in, and the reverse on its way out.
+	app.IBCKeeper = ibckeeper.NewKeeper(appCodec, runtime.NewKVStoreService(keys[ibcexported.StoreKey]), app.UpgradeKeeper, governance)
+	app.TransferKeeper = ibctransferkeeper.NewKeeper(
+		appCodec, app.AccountKeeper.AddressCodec(), runtime.NewKVStoreService(keys[ibctransfertypes.StoreKey]),
+		app.IBCKeeper.ChannelKeeper, app.MsgServiceRouter(), app.AccountKeeper,
+		app.BankKeeper.WithMintCoinsRestriction(onlyVouchers), governance,
+	)
+	app.RateLimitKeeper = ratelimitkeeper.NewKeeper(
+		appCodec, app.AccountKeeper.AddressCodec(), runtime.NewKVStoreService(keys[ratelimittypes.StoreKey]),
+		app.IBCKeeper.ChannelKeeper, app.IBCKeeper.ClientKeeper, app.BankKeeper, governance,
+	)
+	transferStack := porttypes.NewIBCStackBuilder(app.IBCKeeper.ChannelKeeper)
+	transferStack.Base(transfer.NewIBCModule(app.TransferKeeper)).Next(ratelimiting.NewIBCMiddleware(app.RateLimitKeeper))
+	app.IBCKeeper.SetRouter(porttypes.NewRouter().AddRoute(ibctransfertypes.ModuleName, transferStack.Build()))
+	app.IBCKeeper.SetRouterV2(ibcapi.NewRouter()) // no application uses IBC v2 yet
+	tendermintClient := ibctm.NewLightClientModule(appCodec, app.IBCKeeper.ClientKeeper.GetStoreProvider())
+	app.IBCKeeper.ClientKeeper.AddRoute(ibctm.ModuleName, &tendermintClient)
+
 	/****  Module Options ****/
 
 	// NOTE: Any module instantiated in the module manager that is later modified
@@ -370,6 +447,13 @@ func New(
 		evidence.NewAppModule(app.EvidenceKeeper),
 		authzmodule.NewAppModule(appCodec, app.AuthzKeeper, app.AccountKeeper, app.BankKeeper, app.interfaceRegistry),
 		consensus.NewAppModule(appCodec, app.ConsensusParamsKeeper),
+		fees.NewAppModule(app.FeesKeeper),
+		identity.NewAppModule(app.IdentityKeeper),
+		assets.NewAppModule(app.AssetsKeeper),
+		ibc.NewAppModule(app.IBCKeeper),
+		transfer.NewAppModule(app.TransferKeeper),
+		ratelimiting.NewAppModule(app.RateLimitKeeper),
+		ibctm.NewAppModule(tendermintClient),
 	)
 
 	// BasicModuleManager defines the module BasicManager is in charge of setting up basic,
@@ -403,6 +487,9 @@ func New(
 		stakingtypes.ModuleName,
 		genutiltypes.ModuleName,
 		authz.ModuleName,
+		ibcexported.ModuleName,
+		ibctransfertypes.ModuleName,
+		ratelimittypes.ModuleName,
 	)
 	app.ModuleManager.SetOrderEndBlockers(
 		banktypes.ModuleName,
@@ -410,6 +497,9 @@ func New(
 		stakingtypes.ModuleName,
 		genutiltypes.ModuleName,
 		feegrant.ModuleName,
+		ibcexported.ModuleName,
+		ibctransfertypes.ModuleName,
+		ratelimittypes.ModuleName,
 	)
 
 	// NOTE: The genutils module must occur after staking so that pools are
@@ -428,6 +518,12 @@ func New(
 		feegrant.ModuleName,
 		upgradetypes.ModuleName,
 		vestingtypes.ModuleName,
+		feestypes.ModuleName,
+		identitytypes.ModuleName,
+		assetstypes.ModuleName,
+		ibcexported.ModuleName,
+		ibctransfertypes.ModuleName,
+		ratelimittypes.ModuleName,
 		consensusparamtypes.ModuleName,
 	}
 
@@ -445,6 +541,12 @@ func New(
 		feegrant.ModuleName,
 		upgradetypes.ModuleName,
 		vestingtypes.ModuleName,
+		feestypes.ModuleName,
+		identitytypes.ModuleName,
+		assetstypes.ModuleName,
+		ibcexported.ModuleName,
+		ibctransfertypes.ModuleName,
+		ratelimittypes.ModuleName,
 	}
 
 	app.ModuleManager.SetOrderInitGenesis(genesisModuleOrder...)
@@ -500,22 +602,24 @@ func New(
 	return app
 }
 
+// setAnteHandler uses the order of the SDK's NewAnteHandler, with the fee policy
+// of the chain and with a check that refuses packets another relayer delivered.
 func (app *App) setAnteHandler(txConfig client.TxConfig) {
-	anteHandler, err := ante.NewAnteHandler(
-		ante.HandlerOptions{
-			AccountKeeper:   app.AccountKeeper,
-			BankKeeper:      app.BankKeeper,
-			SignModeHandler: txConfig.SignModeHandler(),
-			FeegrantKeeper:  app.FeeGrantKeeper,
-			SigGasConsumer:  ante.DefaultSigVerificationGasConsumer,
-		},
-	)
-	if err != nil {
-		panic(err)
-	}
-
-	// Set the AnteHandler for the app
-	app.SetAnteHandler(anteHandler)
+	app.SetAnteHandler(sdk.ChainAnteDecorators(
+		ante.NewSetUpContextDecorator(),
+		ante.NewExtensionOptionsDecorator(nil),
+		ante.NewValidateBasicDecorator(),
+		ante.NewTxTimeoutHeightDecorator(),
+		ante.NewValidateMemoDecorator(app.AccountKeeper),
+		ante.NewConsumeGasForTxSizeDecorator(app.AccountKeeper),
+		ante.NewDeductFeeDecorator(app.AccountKeeper, app.BankKeeper, app.FeeGrantKeeper, app.FeesKeeper.CheckFee),
+		ante.NewSetPubKeyDecorator(app.AccountKeeper),
+		ante.NewValidateSigCountDecorator(app.AccountKeeper),
+		ante.NewSigGasConsumeDecorator(app.AccountKeeper, ante.DefaultSigVerificationGasConsumer),
+		ante.NewSigVerificationDecorator(app.AccountKeeper, txConfig.SignModeHandler()),
+		ante.NewIncrementSequenceDecorator(app.AccountKeeper),
+		ibcante.NewRedundantRelayDecorator(app.IBCKeeper),
+	))
 }
 
 func (app *App) setPostHandler() {
