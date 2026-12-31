@@ -9,12 +9,27 @@ import pathlib
 import subprocess
 import sys
 
-ACCEPTED = {
-    "GO-2026-5932": "x/crypto/openpgp is unmaintained and has no fix. The SDK uses only its text armor, for keys that a "
-    "user exports or imports on their own computer. Nodes do not parse it from the network. Review at each SDK upgrade.",
-}
+# Vulnerability id: reason why it is accepted for now. Empty since GO-2026-5932 was removed.
+ACCEPTED: dict[str, str] = {}
 
 chain = pathlib.Path(__file__).resolve().parent.parent / "chain"
+
+# govulncheck cannot judge a module that is replaced by a local folder, so its silence about
+# x/crypto/openpgp proves nothing. This does: the only package with that name is our own
+# adapter to the maintained ProtonMail/go-crypto (docs/security/OPENPGP_REMEDIATION.md).
+listing = subprocess.run(
+    ["go", "list", "-deps", "-test", "-tags", "e2e sims rehearsal load", "-f", "{{.ImportPath}} {{.Dir}}", "./..."],
+    cwd=chain, capture_output=True, text=True, check=True,
+).stdout
+adapter = chain / "third_party" / "openpgp"
+for line in listing.splitlines():
+    name, _, folder = line.partition(" ")
+    if name.startswith("golang.org/x/crypto/openpgp") and (name, folder) != ("golang.org/x/crypto/openpgp/armor", str(adapter / "armor")):
+        sys.exit(f"unmaintained OpenPGP code is compiled in: {name} from {folder}")
+if "github.com/ProtonMail/go-crypto/openpgp/armor " not in listing:
+    sys.exit("the OpenPGP adapter does not use the maintained package any more")
+print("no unmaintained OpenPGP code is compiled in")
+
 run = subprocess.run(["go", "run", sys.argv[1], "-format", "json", "./..."], cwd=chain, capture_output=True, text=True)
 if run.returncode:
     sys.exit(run.stderr or "govulncheck failed")

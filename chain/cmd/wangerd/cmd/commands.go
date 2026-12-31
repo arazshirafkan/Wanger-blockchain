@@ -14,7 +14,6 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/client/debug"
-	"github.com/cosmos/cosmos-sdk/client/keys"
 	"github.com/cosmos/cosmos-sdk/client/pruning"
 	"github.com/cosmos/cosmos-sdk/client/rpc"
 	"github.com/cosmos/cosmos-sdk/client/snapshot"
@@ -66,7 +65,7 @@ func initRootCmd(rootCmd *cobra.Command, tempApp *app.App) {
 		genesisCommand(tempApp),
 		queryCommand(),
 		txCommand(),
-		keys.Commands(),
+		keysCommand(),
 	)
 }
 

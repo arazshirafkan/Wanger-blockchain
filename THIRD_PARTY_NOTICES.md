@@ -5,4 +5,10 @@
 (<https://www.apache.org/licenses/LICENSE-2.0>). Changes: modules removed, own names and parameters, optional features
 switched off, additional checks.
 
+`chain/third_party/openpgp` has the import path of `golang.org/x/crypto/openpgp` and passes calls to
+[ProtonMail/go-crypto](https://github.com/ProtonMail/go-crypto) (BSD 3-Clause). It copies no code of either.
+
+The monitoring uses unmodified container images of Prometheus, Alertmanager, node exporter and blackbox exporter
+(Apache-2.0) and Grafana (AGPL-3.0). They are downloaded, not distributed with this repository.
+
 All other dependencies are listed in `chain/go.mod` and keep their own licences.
