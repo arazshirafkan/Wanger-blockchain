@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import json
 import pathlib
+import subprocess
 import sys
 import threading
 import time
@@ -160,6 +161,21 @@ class Run:
             time.sleep(2)
         self.write("fault", service=service, state="alerts ended", seconds=round(time.time() - back))
 
+    def release(self, home: str) -> None:
+        """Like an operator: a validator that was away for half of the window of 50 blocks is jailed, and asks to come back after a minute.
+        Without that the next fault would stop the chain, because three validators cannot spare one."""
+
+        def bonded() -> bool:
+            return all(v["status"] == "bonded" for v in verify.get(verify.EXPLORER, "/api/v1/validators")["validators"])
+
+        verify.until("an answer of the gateway", 60, lambda: bonded() or True)
+        if bonded():
+            return
+        time.sleep(62)
+        verify.operator(home, "operator", "tx", "slashing", "unjail")
+        verify.until(f"{home} in the active set", 30, bonded)
+        self.write("fault", service=home, state="released from jail")
+
     def main(self) -> bool:
         self.first = self.last = verify.height()
         self.write("start", hours=self.length / 3600, height=self.first, pause=PAUSE, faults=[f[0] for f in FAULTS])
@@ -174,8 +190,10 @@ class Run:
             if self.stop.is_set():
                 break
             try:
-                self.fault(*FAULTS[(number - 1) % len(FAULTS)])
-            except (OSError, ValueError) as error:
+                service, seconds, expected = FAULTS[(number - 1) % len(FAULTS)]
+                self.fault(service, seconds, expected)
+                self.release({"signer0": "val0"}.get(service, service))
+            except (OSError, ValueError, subprocess.CalledProcessError, SystemExit) as error:  # verify ends the program when something fails
                 self.problem(f"fault {number}: {error!r}")
         self.stop.wait(max(0.0, self.began + self.length - time.time()))
         reached = time.time() - self.began
@@ -183,7 +201,7 @@ class Run:
         self.stop.set()
         for thread in [*threads, meter]:
             thread.join()
-        self.last = verify.height() - 1
+        self.last = verify.height()
         reader.join()
         verify.agreement()  # ends the program when the states differ
 
