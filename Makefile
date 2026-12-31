@@ -16,6 +16,7 @@ MONITORING := prometheus alertmanager grafana blackbox host sizes
 # Example: DOCKER_BUILD_FLAGS="--network host --secret id=extra_ca,src=ca.crt"
 DOCKER_BUILD_FLAGS ?=
 SIM_BLOCKS ?= 40
+SIM_GROUPS ?= TestFullAppSimulation TestAppImportExport TestAppStateDeterminism
 FUZZTIME ?= 30s
 LOAD ?= TestLoad(Rates|RPC|Faults|Limits)
 LOAD_SOAK ?= 1h
@@ -45,8 +46,9 @@ test-race: ## The same tests with the race detector
 	cd chain && go test -race ./...
 
 test-sim: ## Random operations on all modules: invariants, export/import, determinism
-	cd chain && go test -tags sims -timeout 20m ./app -run 'TestFullAppSimulation|TestAppImportExport|TestAppStateDeterminism' \
-		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true
+	@# One process for each group: the framework frees no memory before the process ends.
+	cd chain && for group in $(SIM_GROUPS); do go test -tags sims -timeout 30m ./app -run "^$$group$$" \
+		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true || exit 1; done
 
 test-fuzz: ## Arbitrary bytes as transactions and as key files
 	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
@@ -120,5 +122,5 @@ monitoring-up: ## Start Prometheus, Alertmanager and Grafana next to the running
 monitoring-down: ## Stop the monitoring, keep its data
 	$(MONITOR) rm --stop --force $(MONITORING)
 
-monitoring-verify: ## Break the running devnet and check that the alerts fire and end (about 5 minutes)
+monitoring-verify: ## Break the running devnet and check that the alerts fire and end (about 3 minutes)
 	python3 monitoring/drill.py

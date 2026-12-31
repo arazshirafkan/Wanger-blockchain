@@ -39,6 +39,7 @@ In the drill of 2026-12-31 the alerts for a stopped validator were complete afte
 
 ## Limits, and what a real network needs (recommended, not done)
 
+- MemoryHigh fires at 3 GB. A node with default settings needs about 1.8 GiB after an hour of load.
 - The limits fit four equal validators with a block every 2 to 3 seconds on one computer. Set them again for each network.
 - Alertmanager needs a receiver. Its credentials belong in a file outside the repository.
 - Monitoring on the same computer dies with it. Real validators need it elsewhere, and something that notices when the

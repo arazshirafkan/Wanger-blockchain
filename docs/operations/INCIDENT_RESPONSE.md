@@ -66,6 +66,9 @@ shrinks, wait. If not, check peers and resources, then restart.
 missing? Every block that it should propose costs an extra round. With too much load, raise the `minimum-gas-prices` of
 the nodes: that works without a vote, but only for nodes that do it.
 
+Near a full mempool CometBFT drops transactions that it has already accepted. Tell users to check for the transaction in a
+block and to send it again if it is missing. That is safe.
+
 ## Resources run out
 
 *Alerts: DiskLow, StorageGrowsFast, MemoryHigh, CpuHigh.*
@@ -73,6 +76,10 @@ the nodes: that works without a vote, but only for nodes that do it.
 A full disk stops the node; it comes back after it gets more space. **Tested.** Do not delete files in `data/`. Fast relief: old
 logs, then `tx_index.db` on a validator that serves no queries (stop the node, set `indexer = "null"`; not tested here).
 Pruning settings are in `app.toml`.
+
+Growing memory is normal in the first hour: the state cache of the SDK fills up to `iavl-cache-size` nodes for each store.
+Lower it in `app.toml` on a small machine. **Tested** with 10,000: memory stays flat. Numbers:
+[LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md#long-run).
 
 ## Monitoring is blind
 

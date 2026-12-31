@@ -67,7 +67,7 @@ groups:
   - name: resources
     rules:
       - alert: MemoryHigh
-        expr: process_resident_memory_bytes{job="cometbft"} > 2e9
+        expr: process_resident_memory_bytes{job="cometbft"} > 3e9  # the state cache alone may grow to about 1.7 GiB
         for: 2m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.node }} uses {{ $value | humanize1024 }}B of memory", runbook: "#resources-run-out" }

@@ -12,9 +12,14 @@ import (
 	"testing"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	dbm "github.com/cosmos/cosmos-db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"cosmossdk.io/log/v2"
+
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	servertypes "github.com/cosmos/cosmos-sdk/server/types"
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sims "github.com/cosmos/cosmos-sdk/testutil/simsx"
@@ -32,8 +37,17 @@ import (
 
 func init() { simcli.GetSimulatorFlags() }
 
+// newSimApp has a small state cache. The simulation framework keeps the app of
+// every finished seed until the test ends, and with full caches 38 of them need
+// more memory than a CI machine has.
+func newSimApp(
+	logger log.Logger, db dbm.DB, loadLatest bool, options servertypes.AppOptions, baseAppOptions ...func(*baseapp.BaseApp),
+) *app.App {
+	return app.New(logger, db, loadLatest, options, append(baseAppOptions, baseapp.SetIAVLCacheSize(1000))...)
+}
+
 func TestFullAppSimulation(t *testing.T) {
-	sims.Run(t, app.New, setupStateFactory)
+	sims.Run(t, newSimApp, setupStateFactory)
 }
 
 func setupStateFactory(a *app.App) sims.SimStateFactory {
@@ -47,7 +61,7 @@ func setupStateFactory(a *app.App) sims.SimStateFactory {
 }
 
 func TestAppImportExport(t *testing.T) {
-	sims.Run(t, app.New, setupStateFactory, func(tb testing.TB, ti sims.TestInstance[*app.App], accs []simtypes.Account) {
+	sims.Run(t, newSimApp, setupStateFactory, func(tb testing.TB, ti sims.TestInstance[*app.App], accs []simtypes.Account) {
 		tb.Helper()
 		a := ti.App
 		tb.Log("exporting genesis...\n")
@@ -55,7 +69,7 @@ func TestAppImportExport(t *testing.T) {
 		require.NoError(tb, err)
 
 		tb.Log("importing genesis...\n")
-		newTestInstance := sims.NewSimulationAppInstance(tb, ti.Cfg, app.New)
+		newTestInstance := sims.NewSimulationAppInstance(tb, ti.Cfg, newSimApp)
 		newApp := newTestInstance.App
 		var genesisState app.GenesisState
 		require.NoError(tb, json.Unmarshal(exported.AppState, &genesisState))
@@ -102,7 +116,7 @@ func TestAppStateDeterminism(t *testing.T) {
 	}
 	var mu sync.Mutex
 	hashes := map[int64][]byte{}
-	sims.RunWithSeeds(t, app.New, setupStateFactory, all, nil, func(tb testing.TB, ti sims.TestInstance[*app.App], _ []simtypes.Account) {
+	sims.RunWithSeeds(t, newSimApp, setupStateFactory, all, nil, func(tb testing.TB, ti sims.TestInstance[*app.App], _ []simtypes.Account) {
 		tb.Helper()
 		mu.Lock()
 		defer mu.Unlock()

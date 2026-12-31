@@ -1,3 +1,118 @@
 # Load test report
 
-The measurements of this version are being made; this page gets them next. Commands: `make test-load`, `make test-soak`.
+**These numbers describe one computer, not a network.** Four validators, the load generator and all clients shared 4 CPU
+cores, one disk and a loopback network without delay. A real network has more CPU for each node, and slower connections
+between them. Do not use these numbers to promise anything about a public network.
+
+| | |
+|---|---|
+| Date | 2026-12-31 |
+| Computer | Cloud machine: 4 cores of an Intel Xeon at 2.1 GHz, 15 GiB memory, Linux 6.18 |
+| Software | Commit `c01aff5`, integration profile: 500 ms pause between blocks, 40,000,000 gas for each block |
+| Load | Signed transfers with one message and 120,000 gas, 4000 accounts (1000 for RPC and faults), sent to three of the four nodes with `broadcast_tx_sync` |
+| Latency | From sending until the transaction is seen in a block |
+| Repeat it | `make test-load`, `make test-soak`; `LOAD_OUT=<file>` keeps the raw data. A weekly GitHub workflow runs both and never blocks a pull request |
+
+The local devnet and a testnet use longer pauses between blocks, so their latency is higher.
+
+## Rising number of transactions
+
+20 seconds for each step.
+
+| Offered per s | In blocks per s | Block time ms | Latency p50 ms | p95 | p99 | Errors | CPU cores per node | Memory MiB (max) | Disk MiB per node | Backlog gone after s | Accepted, never in a block |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 25 | 24.37 | 708 | 566 | 904 | 999 | 0% | 0.11 | 341 | 7.13 | 0.51 | 0 of 500 |
+| 100 | 95.3 | 717 | 583 | 941 | 1014 | 0% | 0.25 | 373 | 9.57 | 0.71 | 0 of 2003 |
+| 200 | 192.29 | 673 | 502 | 823 | 895 | 0% | 0.44 | 452 | 20.79 | 0.81 | 0 of 4004 |
+| 400 | 386.12 | 674 | 572 | 945 | 1190 | 0% | 0.73 | 597 | 34.02 | 0.92 | 0 of 8015 |
+| 800 | 195.46 | 1581 | 7239 | 14376 | 15035 | 17.93% | 0.86 | 774 | 16.11 | 23.73 | 532 of 13168 |
+| 1600 | 149.54 | 1990 | 10506 | 16781 | 16954 | 46.84% | 0.87 | 996 | 15.59 | 36.32 | 668 of 17041 |
+
+- Up to 400 per second everything offered gets into blocks. This was the highest step without loss, not a limit that was
+  looked for exactly.
+- With 800 per second the network does not stay at its best rate. It **drops to half of it**: blocks are full (333 transfers use
+  the whole gas), the mempool fills, and the four nodes together use 3.4 of 4 cores. After each block, every node checks
+  all waiting transactions again, up to 5000. That fits the longer block time, but the share of each cause was not measured.
+- The network stays correct. All nodes had the same state afterwards, and the backlog was gone within
+  40 seconds.
+- **Accepted transactions can get lost.** Near a full mempool about 4% of the transactions that a node had answered with
+  code 0 never got into a block. In CometBFT v0.40.1 the mempool looks a second time whether it is full, after the application
+  has said yes. It then drops the transaction, but the client still gets the yes. Clients must check that a transaction is in a
+  block and send it again ([TRANSACTION_SPEC.md](../protocol/TRANSACTION_SPEC.md)). The alert MempoolFilling comes before that, at 4000.
+
+## Rising number of query clients
+
+Each client asks one node for status, block and balance without a pause, while 50 transfers per second go on. 10 seconds for
+each step. 0 means less than 1 ms.
+
+| Clients | Answers per s | p50 ms | p95 | p99 | Errors | Block time ms | Transfers per s in blocks |
+|---|---|---|---|---|---|---|---|
+| 1 | 1776.6 | 0 | 0 | 1 | 0 | 674 | 47.65 |
+| 10 | 7396.3 | 1 | 3 | 5 | 0 | 677 | 50.47 |
+| 50 | 9382.9 | 4 | 13 | 20 | 0 | 690 | 47.83 |
+| 200 | 10317 | 12 | 56 | 79 | 0 | 699 | 52.25 |
+| 800 | 9548.3 | 49 | 218 | 270 | 0 | 718 | 49.3 |
+
+About 10,000 answers per second is the ceiling on this computer. More clients only wait longer. Blocks became 6% slower.
+
+## Faults under load
+
+| Fault at 100 transfers per s | In blocks per s | Longest gap between blocks ms | Latency p50 ms | p95 | Errors | Recovery |
+|---|---|---|---|---|---|---|
+| A node is killed for 10 s | 97.9 | 5031 | 739 | 4323 | 0% | caught up 5.05 s after its start |
+| A validator is frozen for 15 s | 100.59 | 5028 | 724 | 4279 | 0% | caught up after 1.82 s |
+| Two of four validators are frozen for 15 s | 76.99 | 15368 | 567 | 5236 | 24.05% | next block 0.41 s after they returned |
+| A new node starts from a snapshot | 100.37 | 766 | 531 | 849 | 0% | ready after 10.71 s |
+
+- One validator missing costs a pause of about 5 seconds each time it would be the proposer. Three of four go on without errors.
+- With two missing the chain stops, as it must. One of the two also received transactions from the generator, so that part of the
+  requests failed.
+
+## Limits
+
+| Resource | What happens | Recovery |
+|---|---|---|
+| Transaction over 1 MB | The RPC refuses the request | not needed |
+| Mempool, 5000 places | `mempool is full`; the chain was stopped on purpose | 5000 transactions were in blocks 30 s after the validators returned |
+| RPC connections, 900 | **1000 idle connections of one client block the RPC of a node.** Blocks go on | At once, when they are closed |
+| Disk | The node stops with `no space left on device`. The other three go on, slower | 12.8 s after more space and a restart; no damage |
+| Memory | Not driven to the end. Highest use of one node: 1779 MiB, after an hour ([below](#long-run)) | |
+
+## Storage
+
+A transfer needs about 6 KiB on each node, with the default transaction index and a snapshot every 20 blocks. At a steady
+50 per second that is about 24 GiB per node and day. Pruning and the size after months were not measured.
+
+## Long run
+
+One hour, 50 transfers per second.
+
+| Minutes | In blocks per s | Block time ms | Longest | Latency p50 ms | p95 | p99 | Errors | CPU cores per node | Memory MiB (max) | Disk MiB per node |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 to 5 | 49.93 | 678 | 805 | 536 | 864 | 944 | 0% | 0.19 | 707 | 89.34 |
+| 5 to 10 | 49.99 | 658 | 771 | 514 | 825 | 894 | 0% | 0.21 | 1116 | 86.54 |
+| 10 to 15 | 49.98 | 677 | 805 | 532 | 849 | 910 | 0% | 0.24 | 1383 | 80.79 |
+| 15 to 20 | 49.99 | 670 | 955 | 518 | 828 | 892 | 0% | 0.24 | 1477 | 88.55 |
+| 20 to 25 | 49.97 | 668 | 793 | 521 | 830 | 890 | 0% | 0.25 | 1582 | 82.04 |
+| 25 to 30 | 50.04 | 663 | 799 | 526 | 841 | 906 | 0% | 0.24 | 1614 | 87 |
+| 30 to 35 | 49.97 | 674 | 951 | 536 | 853 | 928 | 0% | 0.24 | 1648 | 85.71 |
+| 35 to 40 | 49.96 | 654 | 757 | 508 | 808 | 869 | 0% | 0.23 | 1687 | 83.79 |
+| 40 to 45 | 50.07 | 665 | 767 | 512 | 819 | 872 | 0% | 0.23 | 1707 | 86.05 |
+| 45 to 50 | 49.94 | 669 | 805 | 524 | 838 | 907 | 0% | 0.22 | 1727 | 84.29 |
+| 50 to 55 | 50.06 | 665 | 804 | 525 | 836 | 909 | 0% | 0.23 | 1763 | 83.79 |
+| 55 to 60 | 49.93 | 672 | 763 | 525 | 841 | 901 | 0% | 0.24 | 1779 | 86.73 |
+
+- 180,204 transfers in 5,394 blocks, no error. All nodes had the same state after each part.
+- Block time and latency did not change.
+- **Memory grew from 0.7 to 1.7 GiB, fast at first and then slowly.** Most of it is the state cache of the SDK (IAVL), which keeps up to
+  781,250 nodes for each store (`iavl-cache-size` in `app.toml`): a heap profile shows it. In a cross-check with 300 transfers
+  per second for 80 seconds, memory rose from 422 to 738 MiB with the default and stayed at 345 to 375 MiB with a cache of 10,000.
+  The latency was the same.
+- For a small machine set a smaller cache. The default stays, because a big state on disk was not measured here and may need it.
+- In the last half hour memory still grew by about 25 MiB every 5 minutes. Whether that
+  ends too, only a run of several days can show.
+
+## Not measured
+
+Separate machines, real network delays, more than four validators, days or weeks, other message types than transfers, hostile
+load, and queries that need much work.
