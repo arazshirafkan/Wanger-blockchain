@@ -58,7 +58,7 @@ Fuzzing for 45 to 60 seconds with each change finds only coarse mistakes. It is 
 
 ## Long run
 
-Not run yet. `deploy/testnet/endurance.py` is ready: a trial of 27 minutes passed with 1,274 payments and eight planned faults.
+The first try was stopped from outside after 2 of 24 hours and showed the growth of memory (F38). The second one runs on the repaired version.
 
 ## Findings
 
@@ -103,3 +103,4 @@ Not run yet. `deploy/testnet/endurance.py` is ready: a trial of 27 minutes passe
 | F35 | Medium | fleet.py | `install` on running machines | the operator | none | upgrade one by one, automatic return | `make test-hosts` | operators must agree among each other | no |
 | F36 | Medium | public repository | read an older version of UPSTREAM_REPORTS.md | whoever attacks other networks with the same software | none is known to be used | text removed, private reports | none | **the history still has it**; deleting it needs a forced push, which only the owner may allow | no |
 | F37 | Medium | alerts | restart the gateway, wait 5 minutes, guess 130 keys | whoever guesses keys right after a start | limit of requests | the counter begins with zero; the rule sees a new counter | TestRefusedKeysAreCountedFromZero, rule test, `make testnet-drill` | a wave before the first look of Prometheus, 5 s | no |
+| F38 | Medium | wangerd, memory | let a node with the SDK default run for two hours | nobody on purpose; hits small machines | alert MemoryHigh at 3 GB | cache of 100,000 places | TestANewNodeHasLimits, long run | existing nodes keep the old value; a large state was not measured | no |

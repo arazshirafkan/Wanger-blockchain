@@ -65,6 +65,21 @@ were all busy, so fewer payments were signed than the rate says.
 
 It gains a quarter and lets 3 to 13% of the payments expire. The default stays.
 
+### Memory over time
+
+The first try of a 24-hour run ended after two hours, because the computer was stopped from outside. Until then every one of the 11 nodes had grown by about 3 MiB a minute at one payment
+per second, in a straight line, from 290 to 655 MiB ([raw data](data/endurance-2026-12-31-stopped.jsonl)). The cause is the cache of the state tree. Four validators in one network,
+100 payments per second for 10 minutes, only the cache differs:
+
+| `iavl-cache-size` | Memory at the end | |
+|---|---|---|
+| 781,250, default of the SDK | 1146 MiB | still growing |
+| 100,000, **our default now** | 491 to 536 MiB | level after 5 minutes |
+| 20,000 | 414 MiB | level |
+| 1,000 | 352 MiB | level |
+
+It changes no result, only memory and speed. With a state of many gigabytes a bigger one may be faster: not measured. **A node that exists keeps its old value**: set it in `app.toml`.
+
 ## Measured again after the master build
 
 2026-12-31, commit `7c48827`, same computer and settings, with the modules `fees`, `identity`, `assets` and IBC. Raw data:

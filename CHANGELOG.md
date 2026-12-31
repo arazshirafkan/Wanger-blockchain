@@ -29,3 +29,4 @@
 - A public genesis refuses keys that are published in tests.
 - `deploy/hosts`: upgrade one machine after the other, rollback, a check, an acceptance test for real machines.
 - `scripts/release_candidate.sh` makes and checks the whole package. Nothing is published.
+- **Operators:** new nodes have `iavl-cache-size = 100000`. An old node keeps 781250 and grows to gigabytes of memory: change it in `app.toml`.

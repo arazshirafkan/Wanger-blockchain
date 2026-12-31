@@ -41,6 +41,9 @@ func initAppConfig() (string, any) {
 	cfg.MinGasPrices = DefaultMinGasPrice
 	// The SDK default (0) lets one query use unlimited work.
 	cfg.QueryGasLimit = 50_000_000
+	// Places in the cache of each store. With the SDK default (781,250) a node without load grew by 180 MiB an hour, and nobody saw the end.
+	// Only speed and memory depend on it: docs/operations/LOAD_TEST_REPORT.md.
+	cfg.IAVLCacheSize = 100_000
 	return serverconfig.DefaultConfigTemplate, *cfg
 }
 
