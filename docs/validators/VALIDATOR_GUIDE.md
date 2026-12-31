@@ -2,6 +2,9 @@
 
 There is no public network yet. This guide describes the steps that the tests run against the integration network.
 
+A validator for a public network needs more than one machine: [MULTI_MACHINE_DEPLOYMENT.md](../deployment/MULTI_MACHINE_DEPLOYMENT.md). `deploy/configure.sh` writes the
+settings for each role. The steps below are the bare minimum, by hand.
+
 ## Join a running network
 
 1. `wangerd init <moniker> --chain-id <id>`, then replace `config/genesis.json` with the published file. Check it:

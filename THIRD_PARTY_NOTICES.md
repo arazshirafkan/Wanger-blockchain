@@ -11,4 +11,7 @@ switched off, additional checks.
 The monitoring uses unmodified container images of Prometheus, Alertmanager, node exporter and blackbox exporter
 (Apache-2.0) and Grafana (AGPL-3.0). They are downloaded, not distributed with this repository.
 
-All other dependencies are listed in `chain/go.mod` and keep their own licences.
+The images of the pages and the proxy contain nginx (BSD 2-Clause) and Alpine packages; the pages contain React, uqr, `@noble` and `@scure` (MIT), `@bufbuild/protobuf` and `@sd-jwt` (Apache-2.0), and what
+`package-lock.json` lists. The test of IBC runs cosmos/relayer (Apache-2.0) without copying from it.
+
+All other dependencies are listed in the `go.mod` files, `package-lock.json` and `sdk/python/requirements.lock` and keep their own licences.

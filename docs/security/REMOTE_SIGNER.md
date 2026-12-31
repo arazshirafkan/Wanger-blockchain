@@ -7,8 +7,12 @@ to sign over an encrypted connection.
 CometBFT's `FilePV` signs and refuses double signing, CometBFT's `SignerServer` speaks the protocol, libp2p Noise encrypts
 and authenticates. It contains no cryptography of its own.
 
-**Limits.** The key is a file. **No hardware security module has been tested.** The signer and the node have only run on one
-computer, never on separate ones. The program has had no outside review. It works for test networks only and refuses
+It protects itself against a hostile node: at most 50 requests per second, rounds up to 10,000, heights not far ahead of the network (200 plus 4 for each second), malformed requests refused,
+every request in `audit.jsonl`, and signatures in progress are finished before it stops. Metrics with `--metrics <private ip>:9470`. The interface `signer.Key` is made so that a hardware module can take the place of
+the file; only files were tested.
+
+**Limits.** The key is a file. **No hardware security module has been tested.** The signer and the node ran in separate containers with separate
+networks and systems, never on separate computers. The program has had no outside review. It works for test networks only and refuses
 unknown chain ids.
 
 ## Why not TMKMS or Horcrux
@@ -48,6 +52,10 @@ The node listens, the signer dials. So the signer needs no open port at all.
    wanger-signer start --home ~/signer --chain-id <id> --node noise://<id of the node>@10.0.0.2:26659
    ```
 
+   `--node-id-file` reads the id from a file. As systemd unit and for several machines: [MULTI_MACHINE_DEPLOYMENT.md](../deployment/MULTI_MACHINE_DEPLOYMENT.md).
+
+   The node still writes a new `priv_validator_key.json` of its own at the start and never uses it. It is **not** the key of the validator.
+
 5. Let the firewall pass this port from the signer only. *Recommended; the tests use 127.0.0.1.*
 
 ## Tested
@@ -63,6 +71,7 @@ The node listens, the signer dials. So the signer needs no open port at all.
 | The node is killed and started | The signer connects again by itself |
 | The node starts without its signer | It does not serve |
 | The node asks for a second, different signature for the same height, or for an old height | Refused, also after the signer was killed: the state is on disk before the signature leaves |
+| Far heights, high rounds, too many requests, malformed requests, a log that cannot be written | Refused, the signer goes on (`chain/signer`, `FuzzRequests`) |
 | Other chain id, unknown network, readable key file, address without authentication, missing signing state, second signer on the same files | Refused |
 | Slashing | The validator was never punished |
 

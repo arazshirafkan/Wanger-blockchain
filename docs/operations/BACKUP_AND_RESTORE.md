@@ -19,7 +19,7 @@ restored is not a backup.
 
 ```sh
 systemctl stop wangerd            # or: docker compose stop node0
-tar -C /var/lib/wangerd -czf backup.tar.gz .      # contains the keys: encrypt it
+tar -C /var/lib/wanger/node -czf backup.tar.gz .      # contains the keys: encrypt it
 systemctl start wangerd
 ```
 

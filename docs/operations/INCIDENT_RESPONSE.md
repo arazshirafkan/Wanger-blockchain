@@ -110,7 +110,8 @@ block and to send it again if it is missing. That is safe.
 
 *Alerts: DiskLow, StorageGrowsFast, MemoryHigh, CpuHigh.*
 
-A full disk stops the node; it comes back after it gets more space. **Tested.** Do not delete files in `data/`. Fast relief: old
+A full disk stops the blocks of the node, but **its process stays alive**: only the height shows the problem. Kill it, make space, start it; it goes on without
+signing twice. **Tested** (`make test-disk`). Do not delete files in `data/`. Fast relief: old
 logs, then `tx_index.db` on a validator that serves no queries (stop the node, set `indexer = "null"`; not tested here).
 Pruning settings are in `app.toml`.
 

@@ -607,7 +607,7 @@
     },
     {
      "refId": "B",
-     "expr": "sum(rate(wanger_gateway_requests_total{status=~\"5..\"}[1m]))",
+     "expr": "sum(rate(wanger_gateway_requests_total{status=~\"5..\"}[1m])) or vector(0)",
      "legendFormat": "errors",
      "datasource": {
       "type": "prometheus",

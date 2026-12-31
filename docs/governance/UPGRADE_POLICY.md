@@ -1,6 +1,6 @@
 # Upgrades
 
-Status: rehearsed on local networks with a test release, in CI on every push. No real release has gone through it yet.
+Status: `v2`, the first real change (modules `fees`, `identity`, `assets`, IBC), is tested from the program of milestone 1, in CI on every push. No public network has gone through an upgrade.
 The steps for operators, and what to do when it fails: [UPGRADE_RUNBOOK.md](../operations/UPGRADE_RUNBOOK.md).
 
 1. The release adds an entry to `Upgrades` in `chain/app/upgrades.go`: plan name and store changes.

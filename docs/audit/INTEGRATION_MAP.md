@@ -1,13 +1,13 @@
 # Integration map
 
-Only the box "Wanger network" exists today. The rest shows where future parts connect.
+The boxes "Wanger network" and "Off-chain" exist and run locally. No connection to `Wanger-platform` was built or tested.
 
 ```mermaid
 flowchart LR
   subgraph chain[Wanger network - exists]
     N[Validators and full nodes<br/>wangerd]
   end
-  subgraph offchain[Off-chain - planned]
+  subgraph offchain[Off-chain - exists, local]
     GW[Developer gateway] --> N
     IX[Explorer indexer] --> N
     W[Wallet, SDKs] --> N

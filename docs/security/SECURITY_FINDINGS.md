@@ -1,0 +1,37 @@
+# Register of findings
+
+All findings of our own tests and reviews in three milestones. **No outside audit.** Severity is our judgement for a public network. Weaknesses that could be used against others are described only as far as an operator needs it.
+
+| # | Component | Finding | Severity | State | What remains |
+|---|---|---|---|---|---|
+| F1 | wangerd | Started with invalid `config.toml` values | Medium | fixed, tested | |
+| F2 | golang.org/x/net | Two reachable denial-of-service weaknesses | Medium | fixed | |
+| F3 | x/crypto/openpgp | Unmaintained code for key files | Low | replaced, tested | Check at each SDK upgrade |
+| F4 | CometBFT | Peer names are looked up only at start | Medium | documented | Fixed addresses needed |
+| F5 | SDK | Queries without a limit | Medium | limit set | |
+| F6 | chain | Fee floor was no rule of the chain | Medium | **fixed**: module `fees`, tested against a hostile proposer | |
+| F7 | SDK | A crafted key file crashes the import | Low | checked before, tested | Not reported upstream |
+| F8 | CometBFT | The signer keeps a dead connection | Medium | worked around, tested | Not reported upstream |
+| F9 | CometBFT | `tcp://` signers prove nothing | High if used | refused by all our tools | |
+| F10 | CometBFT | Accepted transactions get lost near a full mempool | Medium | clients check and repeat, tested | Other people's clients may not |
+| F11 | CometBFT | Idle connections block an RPC port | Medium | **closed behind our proxy**, tested | Open for whoever publishes the port directly |
+| F12 | chain | Half the rate under overload | Medium | open | [Report](../operations/LOAD_TEST_REPORT.md) |
+| F13 | wanger-signer | A hostile node could ask for heights far ahead, without limit of rate, and crash it with malformed requests | Medium | fixed: limits, log, `FuzzRequests` | |
+| F14 | SDK consensus parameters | A genesis can name a hidden authority with the powers of governance | High | the genesis check refuses it, tested | Governance itself could set one: read proposals |
+| F15 | encoding package | Services created a directory in their working directory and crashed on a read-only disk | Low | fixed, tested | |
+| F16 | gateway, faucet | Ended when the chain had no block yet | Low | fixed | |
+| F17 | nginx setup | Kept old addresses of a restarted node and answered 502 | Medium | fixed, tested | |
+| F18 | rehearsal | The RPC node listened on the public side too, past the proxy | High if copied | fixed; `verify.py` tries 62 doors | |
+| F19 | monitoring | A jailed validator is no longer "missing", so its alert ended while it was still out | Medium | fixed: two new alerts, seen firing | |
+| F20 | images | nginx and its packages had known weaknesses, also in the resolver that we use | High | fixed: 1.30.9 and package upgrades; scan in CI | Images age: build again regularly |
+| F21 | go-jose | Known weakness, not reachable from our code | Low | updated to 4.1.6 | |
+| F22 | systemd units | `MemoryDenyWriteExecute` crashes the SDK's JSON library | none | option left out, documented | Generated machine code stays possible |
+| F23 | all | All validators, reviews and tests come from one team | High | open | Outside operators, outside audit |
+| F24 | keys | No hardware module tested | High for mainnet | open | |
+| F25 | node with a remote signer | Still writes an unused key file | Low | documented | It is not the key of the validator; do not confuse them |
+
+## For an outside audit
+
+Ask first for: `chain/app` (order of execution, module accounts, `fees` decorator), `chain/x/identity`, `chain/x/assets`, `chain/signer`, `chain/networks` (genesis), `wallet/src/core.ts`, `deploy/nginx`. The rest is SDK,
+CometBFT and ibc-go, with audits of their own that should be checked for our versions. Give the auditors: this register, the [threat model](THREAT_MODEL.md), the
+[protocol](../protocol/PROTOCOL_SPECIFICATION.md), a frozen commit, and `make verify`. Expect that they find more.

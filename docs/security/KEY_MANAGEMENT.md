@@ -1,5 +1,7 @@
 # Key management
 
+Step by step: [KEY_MANAGEMENT_OPERATIONS.md](KEY_MANAGEMENT_OPERATIONS.md).
+
 | Key | File | If it leaks | If it is lost |
 |---|---|---|---|
 | Consensus key | `config/priv_validator_key.json` | The thief can double sign: stake is slashed and the validator is out for good | Validator goes offline; rotate the key |

@@ -17,7 +17,7 @@ jobs:
         with: { go-version: 1.26.12, cache-dependency-path: chain/go.sum }
       - run: make vuln
       - run: npm audit --audit-level=low
-      - run: pipx run pip-audit==2.10.1 -r sdk/python/requirements.lock
+      - run: pipx run pip-audit==2.10.1 --disable-pip --no-deps -r sdk/python/requirements.lock
 
   secrets:
     runs-on: ubuntu-latest

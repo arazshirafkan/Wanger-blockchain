@@ -2,8 +2,8 @@
 
 A sovereign layer 1 blockchain built with Cosmos SDK v0.55 and CometBFT v0.40, in Go.
 
-**State: works on one machine and is tested there. There is no public network and no token of value.** What is tested,
-untested and planned: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+**State: works on one machine and is tested there. There is no public network, no token of value and no outside audit.**
+Chain, signer, gateway, SDKs, explorer and wallet exist. What was tested how: [docs/MASTER_BUILD_STATUS.md](docs/MASTER_BUILD_STATUS.md).
 
 ## Try it
 
@@ -16,6 +16,9 @@ BOB=$(devnet/wangerd.sh keys show bob -a)
 devnet/wangerd.sh tx bank send alice "$BOB" 1000uwang --fees 5000uwang -y
 make monitoring-up    # Grafana on http://127.0.0.1:3000
 make devnet-down      # or devnet-reset to start from zero
+
+make testnet-up       # the whole product: sentries, signer, gateway, explorer on :18081, wallet on :18082
+make testnet-down
 ```
 
 ## Develop
@@ -29,6 +32,9 @@ Needs Go 1.26. `make help` lists everything.
 | `make test-e2e` | real processes: payments, staking, votes, crashes, joining (3 to 4 minutes) |
 | `make test-upgrade`, `make test-operations` | upgrades, remote signer, backup, recovery, key rotation (3 minutes each) |
 | `make test-load`, `make test-soak` | measurements on this computer (15 minutes, 1 hour) |
+| `make test-distance`, `make test-hosts`, `make test-disk` | delay, split networks, wrong clocks, machines with systemd, full disk |
+| `make test-gateway`, `make test-sdk`, `make test-web`, `make test-ibc` | clients and a second network |
+| `make test-integration` | the whole product from start to upgrade (20 minutes) |
 | `make test-sim`, `make test-fuzz` | random operations, arbitrary bytes |
 | `make lint`, `make vuln` | static analysis, known vulnerabilities |
 | `make verify` | all that a change must pass |
@@ -42,6 +48,17 @@ Needs Go 1.26. `make help` lists everything.
 
 ## Documentation
 
+Start: [use it](docs/developers/GETTING_STARTED.md) · [develop](docs/deployment/LOCAL_DEVELOPMENT.md) · [operate](docs/operations/OPERATIONS_MANUAL.md) · [several machines](docs/deployment/MULTI_MACHINE_DEPLOYMENT.md) ·
+[public testnet package](docs/deployment/PUBLIC_TESTNET_READINESS.md) · [decisions for the owner](docs/governance/OWNER_DECISIONS.md) · [releases](docs/releases/RELEASE_PROCESS.md)
+
+[Protocol](docs/protocol/PROTOCOL_SPECIFICATION.md) ·
+[Network](docs/architecture/NETWORK_ARCHITECTURE.md) ·
+[IBC](docs/architecture/INTEROPERABILITY.md) ·
+[Security](docs/security/SECURITY_ARCHITECTURE.md) ·
+[Findings](docs/security/SECURITY_FINDINGS.md) ·
+[API](docs/developers/API_REFERENCE.md) ·
+[SDKs](docs/developers/SDK_GUIDES.md) ·
+[Economic options](docs/economics/ECONOMIC_MODEL_OPTIONS.md) ·
 [Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) ·
 [Decisions](docs/architecture/ARCHITECTURE_DECISIONS.md) ·
 [Versions](docs/architecture/VERSION_COMPATIBILITY.md) ·

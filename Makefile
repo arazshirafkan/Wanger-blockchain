@@ -27,7 +27,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
+.PHONY: test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
 	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
 
@@ -159,6 +159,9 @@ testnet-monitoring-up: ## Prometheus, Alertmanager and Grafana for the running r
 
 testnet-drill: ## Break the rehearsal and check that the alerts reach the pager and end
 	python3 deploy/testnet/drill.py
+
+test-integration: docker docker-services docker-rehearsal sdk-tools ## The 24 steps of the whole product on a new rehearsal (about 20 minutes)
+	deploy/testnet/integration.sh
 
 testnet-down: ## Stop the rehearsal and delete its state and test keys
 	$(TESTNET) -f deploy/testnet/monitoring.yml --profile cli down --volumes

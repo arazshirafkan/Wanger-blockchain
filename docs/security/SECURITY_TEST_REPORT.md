@@ -1,5 +1,7 @@
 # Security test report
 
+This page is the record of the second milestone. State of all findings today, including new ones: [SECURITY_FINDINGS.md](SECURITY_FINDINGS.md).
+
 Date: 2026-12-31, second milestone. Run by the development team on one machine, and in CI. **This is not an independent audit.**
 
 | Test | Command | Result |
@@ -28,12 +30,12 @@ Date: 2026-12-31, second milestone. Run by the development team on one machine, 
 | F3 | `x/crypto/openpgp` is unmaintained (GO-2026-5932). The SDK uses its text armor when a user exports or imports a key | Low | Fixed: replaced by a maintained package, [evidence](OPENPGP_REMEDIATION.md) |
 | F4 | CometBFT looks up peer names only at start. After peers change addresses, connections fail, and a chain that has lost its quorum stays stopped until a restart | Medium | Fixed addresses in the devnet; documented for validators |
 | F5 | The SDK's default allows one query to use unlimited work | Medium | Default limit of 50,000,000 gas in new nodes |
-| F6 | The fee floor is not a rule of consensus | Medium | Open: ADR-0007 |
+| F6 | The fee floor is not a rule of consensus | Medium | Fixed later: ADR-0014 |
 | F7 | A crafted key file crashes `keys import` (SDK v0.55.2). No key is at risk | Low | Fixed in `wangerd`, with a test. Not reported upstream yet |
 | F8 | CometBFT v0.40.1: after a crash of the node its remote signer keeps a dead connection for ever and signs nothing | Medium | Worked around in `wanger-signer`, with a test. Not reported upstream yet |
 | F9 | CometBFT v0.40: on `tcp://` neither node nor signer can check the other side | High if used | Not used: `wanger-signer` accepts only `noise://` |
-| F10 | CometBFT v0.40.1: near a full mempool about 4% of the accepted transactions disappear | Medium | Open. Clients must check and send again; an alert fires earlier |
-| F11 | 1000 idle connections of one client block the RPC of a node. Consensus goes on | Medium | Open: a public RPC needs a proxy with limits |
+| F10 | CometBFT v0.40.1: near a full mempool about 4% of the accepted transactions disappear | Medium | Our clients check and send again; an alert fires earlier |
+| F11 | 1000 idle connections of one client block the RPC of a node. Consensus goes on | Medium | Closed behind the proxy of `deploy/`, tested |
 | F12 | Under overload the network does half of its best rate | Medium | Open: [report](../operations/LOAD_TEST_REPORT.md). Set a smaller mempool or a higher fee floor, after a test |
 
 ## Not tested

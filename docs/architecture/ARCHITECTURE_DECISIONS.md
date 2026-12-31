@@ -22,6 +22,8 @@ last column says until when that is cheap.
 | 0015 | IBC transfers with quotas, off by default | Provisional | any upgrade |
 | 0016 | Own small modules for identity and assets | Provisional | public testnet |
 | 0017 | Go code of the messages is generated | Provisional | any time |
+| 0018 | One gateway program with SQLite, nginx in front | Provisional | any time |
+| 0019 | Machines through SSH and systemd, no cluster | Provisional | any time |
 
 ## 0001 Sovereign layer 1
 
@@ -116,3 +118,13 @@ bring a virtual machine. Two small modules cover the need: [identity](../protoco
 
 `chain/proto` is the source of the Wanger messages; `make proto` generates the Go code with pinned tools, and CI checks that
 it is current. The SDKs are generated from the same files.
+
+## 0018 Gateway
+
+Gateway, indexer and tracking of submissions are one Go program with one SQLite file: one operator can run it on a small machine, and the file can be built again from any
+node. Limits against strangers are the work of nginx, which every operator knows. When one gateway is not enough, run several, each with its own file.
+
+## 0019 Machines
+
+A validator is one process that must never run twice. Clusters that restart programs elsewhere on their own are dangerous for it. So `deploy/hosts` uses plain machines with systemd, set up by a small Python
+program over SSH, without Ansible or other new dependencies.

@@ -11,6 +11,8 @@ approval and legal review.
 | Allocation on the devnet | 4 operators with 1,000,000 WANG each (half of it staked), alice and bob with 100,000 WANG each |
 | Rewards | transaction fees only |
 
+More detail and arithmetic: [ECONOMIC_MODEL_OPTIONS.md](ECONOMIC_MODEL_OPTIONS.md).
+
 ## Options for the owner's decision
 
 | Option | For | Against |

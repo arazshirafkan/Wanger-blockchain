@@ -21,6 +21,23 @@ flowchart TB
 | `chain/tests/e2e` | Tests with real processes |
 | `devnet` | Four-validator network in Docker |
 
+| `chain/x`, `chain/signer` | Own modules `fees`, `identity`, `assets`; protection of the remote signer |
+| `sdk` | Go, TypeScript, Python |
+| `gateway` | Gateway with indexer; faucet |
+| `web/shared`, `explorer`, `wallet` | Pages in English and Persian |
+| `deploy` | Roles, proxy, machines, rehearsal of a public testnet |
+| `monitoring` | Prometheus, Alertmanager, Grafana |
+
+```mermaid
+flowchart LR
+  W[Wallet, SDKs] -->|sign on the user's side| G[Gateway + index]
+  X[Explorer] --> G
+  W -.->|or directly| P[Proxy] --> R[RPC node]
+  G --> R --> N[Sentries] --> V[Validators] --- S[Signer]
+```
+
+The chain needs none of the other parts. Network and roles: [NETWORK_ARCHITECTURE.md](NETWORK_ARCHITECTURE.md). Security borders: [SECURITY_ARCHITECTURE.md](../security/SECURITY_ARCHITECTURE.md).
+
 ## A transaction, step by step
 
 1. The client signs the message, chain id, account number, sequence and fee.
