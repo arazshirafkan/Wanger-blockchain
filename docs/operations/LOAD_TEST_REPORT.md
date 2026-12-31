@@ -40,9 +40,18 @@ in time, this one 324 per second with a growing queue. Nothing was lost at 400. 
 ### Does every client learn the truth?
 
 `make test-reliability`: 30 seconds of payments for each rate, each followed by the Go SDK to its end; then every block is read and compared with what the clients were told, and every
-balance and sequence is computed again.
+balance and sequence is computed again. Raw data: [reliability-2026-12-31.jsonl](data/reliability-2026-12-31.jsonl).
 
-The run with all five rates is not finished yet; its table comes here.
+| Offered per s | Signed | First answer: accepted, full, sequence | In a block | Expired with proof | Without an end | Twice | Told wrong | Wrong balances | In blocks per s | Until the client knows, p50 / p99 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | 2,997 | 2,997, 0, 0 | 2,997 | 0 | 0 | 0 | 0 | 0 | 96 | 1.1 / 1.3 s |
+| 200 | 5,997 | 5,997, 0, 0 | 5,997 | 0 | 0 | 0 | 0 | 0 | 173 | 1.4 / 2.9 s |
+| 400 | 11,997 | 9,130, 2,735, 132 | 11,997 | 0 | 0 | 0 | 0 | 0 | 108 | 50.7 / 73.2 s |
+| 800 | 18,000 | 16,110, 1,890, 0 | 17,997 | 3 | 0 | 0 | 0 | 0 | 91 | 117.7 / 175.0 s |
+| 1600 | 18,294 | 16,598, 1,696, 0 | 17,922 | 372 | 0 | 0 | 0 | 0 | 92 | 112.6 / 181.7 s |
+
+All 57,285 payments have a proven end. The clients run on the same four cores, so the overload begins earlier than in the table above: at 400 already. At 800 and 1600 the 6000 accounts
+were all busy, so fewer payments were signed than the rate says.
 
 "Until the client knows" is the time to the proven end. "In blocks per s" counts until the last payment has its end.
 
