@@ -2,6 +2,20 @@
   "name": "wanger-blockchain",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "workspaces": ["sdk/typescript", "web/shared", "explorer", "wallet"]
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "sdk/typescript",
+    "web/shared",
+    "explorer",
+    "wallet"
+  ],
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.63.0"
+  },
+  "scripts": {
+    "test:web": "playwright test -c web/tests"
+  }
 }

@@ -26,7 +26,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-load test-soak lint fmt vuln verify docker \
+.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade
 
 help: ## Show this list
@@ -92,6 +92,9 @@ sdk-tools: ## Install the packages of the TypeScript and Python parts
 
 test-gateway: build ## Gateway and faucet against a real network
 	cd gateway && go vet ./... && go test ./internal/... && ../scripts/with_network.sh go test -count=1 .
+
+test-web: build ## Explorer and wallet in a browser against a real network (needs: npm ci, Chromium of Playwright)
+	scripts/test_web.sh
 
 test-load: build ## Measure rates, RPC clients, faults and limits on this computer (about 15 minutes)
 	cd chain && $(LOADTEST) -timeout 60m -run '$(LOAD)' ./tests/e2e

@@ -1,4 +1,4 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { anyPack, type Any } from "@bufbuild/protobuf/wkt";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -32,6 +32,17 @@ export interface SignOptions {
   lifetime?: bigint;
   /** Pays the fee, if it gave an allowance. */
   granter?: string;
+}
+
+/** Complete, but not signed. unsigned is the transaction without its signature: decodeTx shows what a user is asked to sign. */
+export interface PreparedTx {
+  unsigned: Uint8Array;
+  sender: string;
+  accountNumber: bigint;
+  sequence: bigint;
+  timeoutHeight: bigint;
+  fee: bigint;
+  gasLimit: bigint;
 }
 
 /** Ready to be sent, now or later. Store it before sending it if the program may stop. */
@@ -134,20 +145,20 @@ export class Client {
     return (scaled + one - 1n) / one;
   }
 
-  /** Builds and signs a transaction but does not send it. */
-  async sign(key: Key, messages: Any[], options: SignOptions = {}): Promise<SignedTx> {
-    const [{ number, sequence }, { height }] = await Promise.all([this.account(key.address), this.latestBlock()]);
+  /** Builds a transaction for an account. It needs no private key. */
+  async prepare(account: Pick<Key, "address" | "publicKey">, messages: Any[], options: SignOptions = {}): Promise<PreparedTx> {
+    const [{ number, sequence }, { height }] = await Promise.all([this.account(account.address), this.latestBlock()]);
     const timeoutHeight = height + (options.lifetime ?? 60n);
     const bodyBytes = toBinary(TxBodySchema, create(TxBodySchema, { messages, memo: options.memo ?? "", timeoutHeight }));
-    const publicKey = anyPack(PubKeySchema, create(PubKeySchema, { key: key.publicKey }));
+    const publicKey = anyPack(PubKeySchema, create(PubKeySchema, { key: account.publicKey }));
     publicKey.typeUrl = "/" + PubKeySchema.typeName;
     const authInfo = (gasLimit: bigint, fee: bigint) =>
       toBinary(AuthInfoSchema, create(AuthInfoSchema, {
         signerInfos: [{ publicKey, sequence, modeInfo: { sum: { case: "single", value: { mode: SignMode.DIRECT } } } }],
         fee: { amount: fee > 0n ? [{ denom: DENOM, amount: fee.toString() }] : [], gasLimit, granter: options.granter ?? "" },
       }));
-    const encode = (authInfoBytes: Uint8Array, signature: Uint8Array) =>
-      toBinary(TxRawSchema, create(TxRawSchema, { bodyBytes, authInfoBytes, signatures: [signature] }));
+    const encode = (authInfoBytes: Uint8Array, ...signatures: Uint8Array[]) =>
+      toBinary(TxRawSchema, create(TxRawSchema, { bodyBytes, authInfoBytes, signatures }));
 
     let gasLimit = options.gasLimit;
     if (gasLimit === undefined) {
@@ -158,10 +169,23 @@ export class Client {
     const maxFee = options.maxFee ?? 1_000_000n;
     if (fee > maxFee) throw new WangerError("fee_too_high", `the fee of ${fee} uwang is above the limit of ${maxFee}`);
 
-    const authInfoBytes = authInfo(gasLimit, fee);
-    const doc = create(SignDocSchema, { bodyBytes, authInfoBytes, chainId: this.chainId, accountNumber: number });
-    const bytes = encode(authInfoBytes, key.sign(toBinary(SignDocSchema, doc)));
-    return { bytes, hash: txHash(bytes), sender: key.address, sequence, timeoutHeight, fee, gasLimit };
+    return { unsigned: encode(authInfo(gasLimit, fee)), sender: account.address, accountNumber: number, sequence, timeoutHeight, fee, gasLimit };
+  }
+
+  /** Signs exactly the prepared bytes. */
+  signPrepared(key: Key, tx: PreparedTx): SignedTx {
+    if (key.address !== tx.sender) throw new Error("the transaction is for another account");
+    const { bodyBytes, authInfoBytes } = fromBinary(TxRawSchema, tx.unsigned);
+    const doc = create(SignDocSchema, { bodyBytes, authInfoBytes, chainId: this.chainId, accountNumber: tx.accountNumber });
+    const signatures = [key.sign(toBinary(SignDocSchema, doc))];
+    const bytes = toBinary(TxRawSchema, create(TxRawSchema, { bodyBytes, authInfoBytes, signatures }));
+    const { sender, sequence, timeoutHeight, fee, gasLimit } = tx;
+    return { bytes, hash: txHash(bytes), sender, sequence, timeoutHeight, fee, gasLimit };
+  }
+
+  /** Builds and signs a transaction but does not send it. */
+  async sign(key: Key, messages: Any[], options: SignOptions = {}): Promise<SignedTx> {
+    return this.signPrepared(key, await this.prepare(key, messages, options));
   }
 
   async #simulate(bytes: Uint8Array): Promise<bigint> {

@@ -1,1 +1,11 @@
-{"name":"@wanger/web","version":"0.1.0","private":true,"type":"module"}
+{
+  "name": "@wanger/web",
+  "version": "0.1.0",
+  "description": "What explorer and wallet share: languages, formats, gateway client, page elements.",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./style.css": "./src/style.css" },
+  "scripts": { "check": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": { "react": "19.3.1" },
+  "devDependencies": { "@types/react": "19.3.4", "typescript": "7.1.2", "vitest": "5.1.2" }
+}
