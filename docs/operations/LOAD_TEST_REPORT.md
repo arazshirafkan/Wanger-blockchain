@@ -15,6 +15,27 @@ between them. Do not use these numbers to promise anything about a public networ
 
 The local devnet and a testnet use longer pauses between blocks, so their latency is higher.
 
+## Measured again after the master build
+
+2026-12-31, commit `7c48827`, same computer and settings, with the modules `fees`, `identity`, `assets` and IBC. Raw data:
+[load-2026-12-31-v2.jsonl](data/load-2026-12-31-v2.jsonl). The tables further down are from milestone 2; their raw data was not kept in the repository.
+
+| Offered per s | In blocks per s | Block time ms | Latency p50 ms | p95 | p99 | Errors | CPU cores per node | Memory MiB (max) | Backlog gone after s | Accepted, never in a block |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 25 | 24.46 | 673 | 539 | 849 | 910 | 0% | 0.14 | 396 | 0.51 | 0 of 500 |
+| 100 | 99.1 | 672 | 526 | 843 | 906 | 0% | 0.29 | 392 | 0.72 | 0 of 2003 |
+| 200 | 196.21 | 686 | 545 | 870 | 932 | 0% | 0.43 | 464 | 0.62 | 0 of 4003 |
+| 400 | 381.88 | 708 | 669 | 1300 | 1523 | 0% | 0.75 | 625 | 1.23 | 0 of 8015 |
+| 800 | 181 | 1821 | 7977 | 15844 | 16299 | 22.27% | 0.86 | 831 | 31.8 | 313 of 12468 |
+| 1600 | 110.79 | 2722 | 10414 | 17221 | 17388 | 48.38% | 0.86 | 1007 | 47.24 | 753 of 16538 |
+
+- The picture is the same: everything up to 400 per second gets into blocks, beyond that the rate falls by half or more.
+- Latency p99 at 400 was 1523 ms instead of 1190, and the overload numbers are somewhat worse. One run each cannot tell whether that is the new modules or chance.
+- RPC: 1,524 to 8,364 answers per second, about 15% less than before. Faults: a killed node caught up in 5.3 s, a snapshot start took 12.7 s.
+- The first run of `TestLoadLimits` **failed**: a full disk ended the process of a node inside a commit. The cause was a defect that could keep a node down for ever; it is fixed (F26 in
+  [SECURITY_FINDINGS.md](../security/SECURITY_FINDINGS.md)). The numbers above are from before the fix, which acts only at the start of a node.
+- The one-hour run was not repeated.
+
 ## Rising number of transactions
 
 20 seconds for each step.

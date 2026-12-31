@@ -41,4 +41,4 @@
 
 ## Measurements
 
-The load numbers are from the program of milestone 2. The modules added since then were not measured under load; the one-hour run was not repeated.
+Load was measured again with the new modules on 2026-12-31, with raw data: [report](operations/LOAD_TEST_REPORT.md). The one-hour run is from milestone 2 and was not repeated.

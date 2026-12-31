@@ -8,10 +8,11 @@ compose() { docker compose -f deploy/testnet/compose.yml -f deploy/testnet/monit
 
 say "1-8 validators, sentries, signer, monitoring, indexer in the gateway, explorer, wallet"
 compose --profile cli down --volumes > /dev/null 2>&1
-compose up -d --wait --wait-timeout 180 > /dev/null 2>&1 || { compose ps; exit 1; }
+docker compose -f deploy/testnet/compose.yml up -d --wait --wait-timeout 180 > /dev/null 2>&1 || { compose ps -a; exit 1; }
+make testnet-monitoring-up > /dev/null 2>&1
 alice=$(deploy/testnet/wangerd.sh keys show alice -a)
 balance() {
-  sdk/python/.venv/bin/python -c "import sys; from wanger import Client, Network; print(Client.connect(Network('wanger-local-1', 'http://127.0.0.1:18080')).balance(sys.argv[1]))" "$1"
+  sdk/python/.venv/bin/python -c "import sys; from wanger_sdk import Client, Network; print(Client.connect(Network('wanger-local-1', 'http://127.0.0.1:18080')).balance(sys.argv[1]))" "$1"
 }
 before=$(balance "$alice")
 echo "ok: the Python SDK sees $before uwang"

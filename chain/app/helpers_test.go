@@ -75,7 +75,7 @@ func newFixture(t testing.TB, validators, accounts int) fixture {
 	var accs []authtypes.GenesisAccount
 	var balances []banktypes.Balance
 	for i := range accounts {
-		key := secp256k1.GenPrivKeyFromSecret([]byte{byte(i), 'w'})
+		key := secp256k1.GenPrivKeyFromSecret([]byte{byte(i), 'w', byte(i >> 8)})
 		f.keys = append(f.keys, key)
 		addr := sdk.AccAddress(key.PubKey().Address())
 		accs = append(accs, authtypes.NewBaseAccount(addr, key.PubKey(), uint64(i), 0))

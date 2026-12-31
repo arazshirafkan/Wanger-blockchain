@@ -10,6 +10,8 @@ the private address in the `SECURITY.md` of the project first, not to a public i
 | U2 | CometBFT v0.40.1, signer connection | no | `wanger-signer` closes and dials again; test |
 | U3 | CometBFT v0.40.1, RPC connections | no | Public RPC only behind the proxy of `deploy/`; test |
 | U4 | Cosmos SDK v0.55.2, key import | no | Checked in `wangerd` before the SDK sees the file; test |
+| U5 | iavl v1.2.9 and v1.3.6, commit | no | `wangerd` removes the unfinished block before it loads; test for every point of a commit |
+| U6 | CometBFT v0.40.1, remote signer | no | `wanger-signer` checks requests first; fuzz test |
 
 ## U1 Accepted transactions are dropped when the mempool fills up
 
@@ -38,3 +40,17 @@ affected. This is known behaviour of a limit without a share for each client; th
 
 *Where:* the function that opens an encrypted private key. *Actual:* a file whose data is shorter than expected ends in a crash instead of an
 error. It needs a user who imports a stranger's file, and no key is at risk. Test: `chain/cmd/wangerd`.
+
+## U5 A node that dies inside a commit cannot start again
+
+*Where:* iavl, `MutableTree.VersionExists`, used by `SaveVersion`. *Actual:* a version larger than the flush threshold (100,000 bytes for each store) reaches
+the disk in several parts. The latest version is taken from the last node on the disk, not from the last root. After a crash between two parts the version counts as existing although its root is
+missing, and the commit of the same block ends with `version does not exist`, at every start. A new store fails already while loading. *Repeat:* `TestCrashInsideTheCommitOfALargeBlock` with
+`repairInterruptedCommit` taken out: it fails after the second write. *Proposal:* `hasVersion` with the root key in `VersionExists`, and deleting later versions on load.
+
+Beside it, `BatchWithFlusher.Set` and `Delete` unlock a mutex twice when the write in the middle fails: the process ends with `sync: unlock of unlocked mutex` instead of the real error, for
+example a full disk. Seen in v1.2.9; the source of v1.3.6 reads the same, not run.
+
+## U6 Malformed requests crash a signer
+
+*Where:* `privval`, the default request handler. *Actual:* a request without its content ends the signer process. Only the node that the signer connects to can send one. Our test: `FuzzRequests`.

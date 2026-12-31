@@ -29,6 +29,8 @@ All findings of our own tests and reviews in three milestones. **No outside audi
 | F23 | all | All validators, reviews and tests come from one team | High | open | Outside operators, outside audit |
 | F24 | keys | No hardware module tested | High for mainnet | open | |
 | F25 | node with a remote signer | Still writes an unused key file | Low | documented | It is not the key of the validator; do not confuse them |
+| F26 | iavl | A node that dies while it commits a large block could never start again. Found when a repeated load test failed once | High: a power cut during a busy time can hit several validators | fixed in `wangerd`, tested after every single write of a commit | Not reported upstream. The same during a real upgrade was tested only through the first block of a chain |
+| F27 | iavl | A full disk can end the process with a misleading error about a mutex | Low | documented in the runbook | Not reported upstream |
 
 ## For an outside audit
 

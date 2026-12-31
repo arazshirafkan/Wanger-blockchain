@@ -594,6 +594,9 @@ func New(
 	app.setPostHandler()
 
 	if loadLatest {
+		if err := repairInterruptedCommit(db, logger, keys, cast.ToBool(appOpts.Get(server.FlagDisableIAVLFastNode))); err != nil {
+			panic(fmt.Errorf("error repairing an interrupted commit: %w", err))
+		}
 		if err := app.LoadLatestVersion(); err != nil {
 			panic(fmt.Errorf("error loading last version: %w", err))
 		}

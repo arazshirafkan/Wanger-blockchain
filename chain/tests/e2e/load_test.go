@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -243,7 +244,13 @@ func TestLoadLimits(t *testing.T) {
 			out, err := exec.Command("mount", "-t", "tmpfs", "-o", fmt.Sprintf("%ssize=%dm", options, int(mib)), "tmpfs", data).CombinedOutput()
 			require.NoError(t, err, string(out))
 		}
-		mount("", used+25)
+		free := 25.0
+		if v := os.Getenv("LOAD_DISK_MIB"); v != "" { // where exactly the disk gets full decides how the node fails
+			var err error
+			free, err = strconv.ParseFloat(v, 64)
+			require.NoError(t, err)
+		}
+		mount("", used+free)
 		n.t.Cleanup(func() { n.kill(small); _ = exec.Command("umount", data).Run() })
 		require.NoError(t, os.CopyFS(data, os.DirFS(moved)))
 		n.start(small)
@@ -255,7 +262,15 @@ func TestLoadLimits(t *testing.T) {
 			}
 		})
 		n.requireProgress(n.nodes[0]) // the others do not care
-		n.waitLog(small, "no space left on device")
+		// Two ways to fail were seen: the consensus log cannot be written and the process stays without making blocks, or the
+		// database cannot be written and the process ends. It must recover from both.
+		select {
+		case <-small.exited:
+			t.Logf("the process ended:\n%s", tail(filepath.Join(n.dir, small.name+".log"), 60))
+		default:
+			n.waitLog(small, "no space left on device")
+			t.Log("the process stayed")
+		}
 		n.kill(small)
 		mount("remount,", used+1000)
 		n.start(small)

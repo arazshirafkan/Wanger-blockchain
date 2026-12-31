@@ -19,4 +19,5 @@
 - `wangerd genesis build` and `verify`: same inputs, same file; manifest to sign.
 - Ten dashboards, 31 alerts, drills that check that messages arrive.
 - Tests for delay, split networks, wrong clocks and a full disk. Releases that anybody can build again; scans of the images.
+- A node that dies inside a commit starts again. Before, a crash during a large block could keep it down for ever.
 - `wangerd keys import` no longer crashes on a key file whose encrypted part is too short.
