@@ -41,6 +41,13 @@ shorter than the unbonding time. Nodes offer snapshots when `state-sync.snapshot
 | `wrong Block.Header.AppHash` | Your state differs: wrong genesis or software version | Compare both with the other operators; then resync |
 | A peer moved to another IP address | `dialed ID mismatch`, no reconnection: peer names are looked up only at start | Give validators fixed addresses; restart the node after a peer moves |
 
+Longer procedures: [recovery](../operations/VALIDATOR_RECOVERY.md), [backup](../operations/BACKUP_AND_RESTORE.md),
+[upgrades](../operations/UPGRADE_RUNBOOK.md), [incidents](../operations/INCIDENT_RESPONSE.md),
+[monitoring](../operations/MONITORING.md).
+
+A replacement node that was offline for more than half of the signing window is jailed soon after its return. That is correct
+behaviour: wait for the jail time and unjail it.
+
 ## Security
 
 Read [KEY_MANAGEMENT.md](../security/KEY_MANAGEMENT.md) first. Expose only the P2P port (26656). RPC, REST and gRPC of a

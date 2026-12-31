@@ -1,6 +1,6 @@
 version: "2"
 run:
-  build-tags: [e2e, sims]
+  build-tags: [e2e, sims, rehearsal, load]
 linters:
   default: standard
   enable: [bodyclose, copyloopvar, errorlint, forbidigo, gosec, misspell, nolintlint, unconvert, unparam]

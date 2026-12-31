@@ -1,6 +1,7 @@
 # Upgrades
 
-Status: wired, **not rehearsed**, because there is only one version so far.
+Status: rehearsed on local networks with a test release, in CI on every push. No real release has gone through it yet.
+The steps for operators, and what to do when it fails: [UPGRADE_RUNBOOK.md](../operations/UPGRADE_RUNBOOK.md).
 
 1. The release adds an entry to `Upgrades` in `chain/app/upgrades.go`: plan name and store changes.
 2. It is tested on an exported state of the live network.
@@ -14,4 +15,4 @@ without such a change can be installed at any time, one validator after the othe
 If an upgrade fails, validators agree on one of: a fixed release for the same height, or `--unsafe-skip-upgrades
 <height>` with the old release. Never let part of the network do one and part the other.
 
-A rehearsal on a test network is required before the public testnet.
+A rehearsal with the real release and independent operators is required before a public testnet.

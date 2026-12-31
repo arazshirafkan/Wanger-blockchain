@@ -14,6 +14,7 @@ make devnet-up        # four validators; RPC on http://127.0.0.1:26657
 make devnet-verify    # transfer, equal state, network split and recovery
 BOB=$(devnet/wangerd.sh keys show bob -a)
 devnet/wangerd.sh tx bank send alice "$BOB" 1000uwang --fees 5000uwang -y
+make monitoring-up    # Grafana on http://127.0.0.1:3000
 make devnet-down      # or devnet-reset to start from zero
 ```
 
@@ -23,9 +24,11 @@ Needs Go 1.26. `make help` lists everything.
 
 | | |
 |---|---|
-| `make build` | `build/wangerd` |
+| `make build` | `build/wangerd`, `build/wanger-signer` |
 | `make test` | unit and state machine tests (seconds) |
 | `make test-e2e` | real processes: payments, staking, votes, crashes, joining (3 to 4 minutes) |
+| `make test-upgrade`, `make test-operations` | upgrades, remote signer, backup, recovery, key rotation (3 minutes each) |
+| `make test-load`, `make test-soak` | measurements on this computer (15 minutes, 1 hour) |
 | `make test-sim`, `make test-fuzz` | random operations, arbitrary bytes |
 | `make lint`, `make vuln` | static analysis, known vulnerabilities |
 | `make verify` | all that a change must pass |
@@ -55,6 +58,15 @@ Needs Go 1.26. `make help` lists everything.
 [Upgrades](docs/governance/UPGRADE_POLICY.md) ·
 [Readiness](docs/deployment/PRODUCTION_READINESS.md) ·
 [Audit](docs/audit/REPOSITORY_AUDIT.md)
+
+Operations: [Upgrade](docs/operations/UPGRADE_RUNBOOK.md) ·
+[Incidents](docs/operations/INCIDENT_RESPONSE.md) ·
+[Recovery](docs/operations/VALIDATOR_RECOVERY.md) ·
+[Backup](docs/operations/BACKUP_AND_RESTORE.md) ·
+[Monitoring](docs/operations/MONITORING.md) ·
+[Load](docs/operations/LOAD_TEST_REPORT.md) ·
+[Remote signer](docs/security/REMOTE_SIGNER.md) ·
+[OpenPGP](docs/security/OPENPGP_REMEDIATION.md)
 
 No licence has been chosen yet; until then all rights are reserved, except for the parts in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

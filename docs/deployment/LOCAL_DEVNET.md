@@ -8,6 +8,8 @@ It is not a decentralised network: everything runs on one computer.
 | `make devnet-up` | Builds the images, creates keys and genesis the first time, starts and waits until all nodes are healthy |
 | `make devnet-status` | Containers and block heights |
 | `make devnet-verify` | Transfer, equal state on all nodes, network split and recovery (about 2 minutes) |
+| `make devnet-upgrade` | Upgrades it by vote to a test release and checks it ([runbook](../operations/UPGRADE_RUNBOOK.md), about 6 minutes) |
+| `make monitoring-up` | Prometheus, Alertmanager, Grafana on <http://127.0.0.1:3000> ([more](../operations/MONITORING.md)) |
 | `make devnet-logs` | Logs |
 | `make devnet-down` | Stops and keeps the state |
 | `make devnet-reset` | **Deletes** state and test keys, starts again |

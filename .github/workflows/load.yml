@@ -1,0 +1,36 @@
+# Load and soak tests. They take long and measure a shared machine, so they are not part of CI:
+# a slow runner must not turn a pull request red. They still fail when the network breaks.
+name: Load
+on:
+  workflow_dispatch:
+    inputs:
+      soak: { description: "Length of the soak test", default: 1h, required: true }
+  schedule: [{ cron: "17 2 * * 0" }]
+permissions: { contents: read }
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: chain/go.sum }
+      - run: make test-load
+        env: { LOAD_OUT: "${{ runner.temp }}/load.jsonl" }
+      - if: always()
+        run: cat "$RUNNER_TEMP/load.jsonl" >> "$GITHUB_STEP_SUMMARY"
+
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: chain/go.sum }
+      - run: make test-soak
+        env: { LOAD_OUT: "${{ runner.temp }}/soak.jsonl", LOAD_SOAK: "${{ inputs.soak || '1h' }}" }
+      - if: always()
+        run: cat "$RUNNER_TEMP/soak.jsonl" >> "$GITHUB_STEP_SUMMARY"

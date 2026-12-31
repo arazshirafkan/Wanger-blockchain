@@ -14,11 +14,13 @@ Rules for any network that is not a devnet:
 3. Back the consensus key up offline and encrypted. Do not back it up to a machine that could start a node.
 4. Hide the validator behind sentry nodes (`pex = false`, the sentries as only persistent peers).
 
-**Remote signer.** `priv_validator_laddr` in `config.toml` lets a separate signer, such as TMKMS with a hardware module,
-hold the key. Supported by CometBFT; not tested in this project.
+**Remote signer.** `wanger-signer` holds the key in a process of its own, with an authenticated connection to the node. Tested
+on one computer, with the key in a file; no hardware module has been tested. [REMOTE_SIGNER.md](REMOTE_SIGNER.md).
 
-**Rotation.** SDK v0.55 can replace a consensus key (`wangerd tx staking rotate-cons-pub-key`). Wired; not tested in this
-project.
+**Rotation.** `wangerd tx staking rotate-cons-pub-key` replaces a consensus key. Tested; the chain burns a fee of 1 WANG, and a
+jailed validator cannot do it. Steps: [VALIDATOR_RECOVERY.md](../operations/VALIDATOR_RECOVERY.md).
+
+**Backup and restore:** [BACKUP_AND_RESTORE.md](../operations/BACKUP_AND_RESTORE.md).
 
 **Compromised consensus key:** stop the node at once, rotate the key with the operator key, and tell the other
 validators. If a double signature is already on chain, the validator is tombstoned: undelegate and create a new one.

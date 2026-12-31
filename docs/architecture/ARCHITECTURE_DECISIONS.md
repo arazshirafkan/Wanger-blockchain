@@ -15,6 +15,9 @@ last column says until when that is cheap.
 | 0008 | Optional SDK features are off | Provisional | any upgrade |
 | 0009 | No mainnet profile in the code | Approved | |
 | 0010 | EVM and bridges deferred | Approved | |
+| 0011 | The unmaintained OpenPGP package is replaced by a maintained one | Provisional | any release |
+| 0012 | Own signer program made of CometBFT parts | Provisional | public testnet |
+| 0013 | Prometheus, Alertmanager and Grafana, local only | Provisional | any time |
 
 ## 0001 Sovereign layer 1
 
@@ -64,3 +67,21 @@ of ignoring it. Replay protection is the account sequence alone.
 ## 0010 EVM and bridges
 
 Deferred. ibc-go v11.3.0 fits the selected versions, so IBC can be added by an upgrade.
+
+## 0011 OpenPGP
+
+The SDK needs a text format for key files and takes it from a package that nobody maintains. A small module with the old
+import path passes the work to ProtonMail/go-crypto. Options and evidence:
+[OPENPGP_REMEDIATION.md](../security/OPENPGP_REMEDIATION.md).
+
+## 0012 Signer
+
+With CometBFT v0.40 only `noise://` lets node and signer prove their identity, and TMKMS does not speak it. `wanger-signer`
+connects existing parts and adds no cryptography. It is meant for test networks. Before mainnet: a hardware module, or a
+signer with an outside review. [REMOTE_SIGNER.md](../security/REMOTE_SIGNER.md).
+
+## 0013 Monitoring
+
+CometBFT and the SDK already export Prometheus metrics, so nothing in the node had to be written. The stack is files in
+`monitoring/`, needs no account and no paid service, and publishes nothing outside the computer.
+[MONITORING.md](../operations/MONITORING.md).

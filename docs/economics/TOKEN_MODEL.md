@@ -7,7 +7,7 @@ approval and legal review.
 |---|---|
 | Unit | `uwang`; 1 WANG = 1,000,000 uwang |
 | Supply | Fixed in genesis. No code can mint (ADR-0005) |
-| Supply can fall by | slashing, burned governance deposits, key rotation fees |
+| Supply can fall by | slashing, burned governance deposits, key rotation fees (1 WANG each, tested) |
 | Allocation on the devnet | 4 operators with 1,000,000 WANG each (half of it staked), alice and bob with 100,000 WANG each |
 | Rewards | transaction fees only |
 

@@ -24,6 +24,11 @@ Standard Cosmos SDK v0.55 transactions, so existing Cosmos tools work after the 
 The rows are covered by `chain/app/app_test.go`. "Yes" applies when the transaction gets into a block; the mempool of an
 honest node refuses most of these before.
 
+**Accepted is not final.** Code 0 from `broadcast_tx_sync` means that a node checked the transaction. Only a block makes it
+final. When the mempool of the node is full, CometBFT v0.40.1 can answer 0 and still drop the transaction
+([load report](../operations/LOAD_TEST_REPORT.md)). A client must ask for the hash and send the same bytes again if it is in
+no block; that is safe, because the sequence allows it only once.
+
 ## By hand on the devnet
 
 ```sh
