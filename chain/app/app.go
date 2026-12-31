@@ -101,6 +101,7 @@ import (
 	upgradekeeper "github.com/cosmos/cosmos-sdk/x/upgrade/keeper"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 
+	"github.com/arazshirafkan/Wanger-blockchain/chain/storage"
 	"github.com/arazshirafkan/Wanger-blockchain/chain/x/assets"
 	assetskeeper "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/keeper"
 	assetstypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/types"
@@ -226,6 +227,7 @@ func New(
 		panic(fmt.Sprintf("block-executor %q is not supported by wangerd, use %q", executor, config.BlockExecutorSequential))
 	}
 
+	db = storage.Atomic(db, atomicLimit)
 	bApp := baseapp.NewBaseApp(appName, logger, db, txConfig.TxDecoder(), baseAppOptions...)
 	bApp.SetVersion(version.Version)
 	bApp.SetInterfaceRegistry(interfaceRegistry)

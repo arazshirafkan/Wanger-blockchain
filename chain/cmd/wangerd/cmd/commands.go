@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
 	dbm "github.com/cosmos/cosmos-db"
@@ -25,6 +26,7 @@ import (
 	genutilcli "github.com/cosmos/cosmos-sdk/x/genutil/client/cli"
 
 	"github.com/arazshirafkan/Wanger-blockchain/chain/app"
+	"github.com/arazshirafkan/Wanger-blockchain/chain/storage"
 )
 
 // initCometBFTConfig returns the default values of config.toml.
@@ -57,7 +59,12 @@ func initRootCmd(rootCmd *cobra.Command, tempApp *app.App) {
 		snapshot.Cmd(newApp),
 	)
 
-	server.AddCommandsWithStartCmdOptions(rootCmd, app.DefaultNodeHome, newApp, appExport, server.StartCmdOptions{AddFlags: validateConfigOnStart})
+	server.AddCommandsWithStartCmdOptions(rootCmd, app.DefaultNodeHome, newApp, appExport, server.StartCmdOptions{
+		AddFlags: validateConfigOnStart,
+		DBOpener: func(home string, backend dbm.BackendType) (dbm.DB, error) {
+			return storage.Open("application", backend, filepath.Join(home, "data"))
+		},
+	})
 
 	// add keybase, auxiliary RPC, query, genesis, and tx child commands
 	rootCmd.AddCommand(
