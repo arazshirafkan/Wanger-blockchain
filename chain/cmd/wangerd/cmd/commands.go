@@ -87,7 +87,7 @@ func validateConfigOnStart(start *cobra.Command) {
 
 func genesisCommand(tempApp *app.App) *cobra.Command {
 	cmd := genutilcli.Commands(tempApp.TxConfig(), tempApp.BasicModuleManager, app.DefaultNodeHome)
-	cmd.AddCommand(applyNetworkCmd(), checkNetworkCmd(tempApp))
+	cmd.AddCommand(applyNetworkCmd(), checkNetworkCmd(tempApp), buildGenesisCmd(tempApp), verifyGenesisCmd(tempApp))
 	return cmd
 }
 

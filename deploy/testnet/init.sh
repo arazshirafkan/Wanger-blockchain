@@ -39,26 +39,26 @@ quiet wangerd genesis collect-gentxs --home "$genesis"
 wangerd genesis check-network "$NETWORK" --home "$genesis"
 for n in "$OUT"/*/config; do [ "$n" = "$genesis/config" ] || cp "$genesis/config/genesis.json" "$n/genesis.json"; done
 
-export PRIVATE_NETWORK=yes METRICS_BIND=0.0.0.0 SNAPSHOT_INTERVAL=50
+export PRIVATE_NETWORK=yes SNAPSHOT_INTERVAL=50
 SEEDS=$(id seed)@172.31.0.15:26656
 configure() { "$CONFIGURE" "$@"; }
-sentry() { # sentry <name> <validator> <private network> <public ip> <other sentry of this validator>
-  PEERS=$(id "$2")@172.31.$3.2:26656${5:+,$5} PRIVATE_IDS=$(id "$2") SEEDS=$SEEDS EXTERNAL_ADDRESS=$4:26656 configure sentry "$OUT/$1"
+sentry() { # sentry <name> <validator> <private network> <public ip> <other sentry of this validator> <last part of its private ip>
+  PEERS=$(id "$2")@172.31.$3.2:26656${5:+,$5} METRICS_BIND=172.31.$3.$6 PRIVATE_IDS=$(id "$2") SEEDS=$SEEDS EXTERNAL_ADDRESS=$4:26656 configure sentry "$OUT/$1"
 }
 # The key of val0 is not on the validator but in the signer.
 mv "$OUT/val0/config/priv_validator_key.json" "$OUT/val0/data/priv_validator_state.json" "$OUT/signer0/"
 signer=$(wanger-signer init --home "$OUT/signer0")
 wanger-signer id "$OUT/val0/config/node_key.json" --home "$OUT/signer0" > "$OUT/signer0/node_id"
-SIGNER=noise://$signer@172.31.5.2:26659 PEERS=$(id sentry0a)@172.31.1.10:26656,$(id sentry0b)@172.31.1.11:26656 configure validator "$OUT/val0"
-sentry sentry0a val0 1 172.31.0.10 "$(id sentry0b)@172.31.0.11:26656"
-sentry sentry0b val0 1 172.31.0.11 "$(id sentry0a)@172.31.0.10:26656"
+METRICS_BIND=0.0.0.0 SIGNER=noise://$signer@172.31.5.2:26659 PEERS=$(id sentry0a)@172.31.1.10:26656,$(id sentry0b)@172.31.1.11:26656 configure validator "$OUT/val0"
+sentry sentry0a val0 1 172.31.0.10 "$(id sentry0b)@172.31.0.11:26656" 10
+sentry sentry0b val0 1 172.31.0.11 "$(id sentry0a)@172.31.0.10:26656" 11
 for i in 1 2 3; do
-  PEERS=$(id "sentry$i")@172.31.$((i + 1)).10:26656 configure validator "$OUT/val$i"
-  sentry "sentry$i" "val$i" $((i + 1)) 172.31.0.1$((i + 1)) ""
+  METRICS_BIND=0.0.0.0 PEERS=$(id "sentry$i")@172.31.$((i + 1)).10:26656 configure validator "$OUT/val$i"
+  sentry "sentry$i" "val$i" $((i + 1)) 172.31.0.1$((i + 1)) "" 10
 done
-EXTERNAL_ADDRESS=172.31.0.15:26656 configure seed "$OUT/seed"
-SEEDS=$SEEDS EXTERNAL_ADDRESS=172.31.0.16:26656 API_BIND=172.31.6.2 configure rpc-public "$OUT/rpc"
-SEEDS=$SEEDS EXTERNAL_ADDRESS=172.31.0.17:26656 configure archive "$OUT/archive"
+METRICS_BIND=172.31.7.15 EXTERNAL_ADDRESS=172.31.0.15:26656 configure seed "$OUT/seed"
+SEEDS=$SEEDS EXTERNAL_ADDRESS=172.31.0.16:26656 API_BIND=172.31.6.2 METRICS_BIND=172.31.6.2 configure rpc-public "$OUT/rpc"
+SEEDS=$SEEDS EXTERNAL_ADDRESS=172.31.0.17:26656 METRICS_BIND=172.31.7.17 configure archive "$OUT/archive"
 for n in "$OUT"/*/config/config.toml; do sed -i 's/^timeout_commit = .*/timeout_commit = "1s"/' "$n"; done
 wangerd config set client chain-id "$CHAIN_ID" --home "$OUT/accounts" 
 wangerd config set client keyring-backend test --home "$OUT/accounts"

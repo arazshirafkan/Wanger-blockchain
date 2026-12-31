@@ -1,0 +1,11 @@
+# Like monitoring/alertmanager.yml, but alerts also go to a stand-in for a messenger. For a real one see monitoring/alertmanager.example.yml.
+route:
+  receiver: pager
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 10s
+  repeat_interval: 4h
+receivers: [{ name: pager, webhook_configs: [{ url: "http://pager:9000/", send_resolved: true }] }]
+inhibit_rules:
+  - { source_matchers: [alertname="ChainHalted"], target_matchers: [alertname=~"ConsensusSlow|NodeBehind"] }
+  - { source_matchers: [alertname="NodeDown"], target_matchers: [alertname=~"RpcDown|NodeBehind|FewPeers|TargetDown"], equal: [node] }

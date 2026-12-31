@@ -13,6 +13,17 @@ groups:
         for: 30s
         labels: { severity: warning }
         annotations: { summary: "{{ $value }} validator(s) do not sign", runbook: "#a-validator-misses-blocks" }
+      # A jailed validator is no longer "missing": the others go on without it. These two notice it.
+      - alert: OwnValidatorSilent
+        expr: scalar(max(cometbft_consensus_latest_block_height)) - max by (node) (cometbft_consensus_validator_last_signed_height{role="validator"}) > 20 or on (node) (up{job="cometbft",role="validator"} == 1 unless on (node) cometbft_consensus_validator_last_signed_height)
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "The validator of {{ $labels.node }} does not sign: jailed, without stake, or without its signer", runbook: "#a-validator-misses-blocks" }
+      - alert: ValidatorLeft
+        expr: max(max_over_time(cometbft_consensus_validators[1h])) - max(cometbft_consensus_validators) > 0
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} validator(s) left the active set in the last hour", runbook: "#a-validator-misses-blocks" }
       - alert: QuorumAtRisk
         expr: max(cometbft_consensus_missing_validators_power / cometbft_consensus_validators_power) >= 0.25
         for: 1m
@@ -51,7 +62,8 @@ groups:
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.node }} is {{ $value }} blocks behind", runbook: "#a-node-is-behind" }
       - alert: FewPeers
-        expr: cometbft_p2p_peers < 2
+        # A validator behind one sentry has exactly one peer.
+        expr: cometbft_p2p_peers{role!="validator"} < 2 or cometbft_p2p_peers{role="validator"} < 1
         for: 1m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.node }} has {{ $value }} peer(s)", runbook: "#a-node-is-behind" }
@@ -86,7 +98,7 @@ groups:
         labels: { severity: warning }
         annotations: { summary: "The databases of {{ $labels.node }} grew by {{ $value | humanize1024 }}B in 30 minutes", runbook: "#resources-run-out" }
       - alert: TargetDown
-        expr: up{job!="cometbft"} == 0 or (time() - node_textfile_mtime_seconds > 120)
+        expr: up{job!~"cometbft|signer|gateway|proxy"} == 0 or (time() - node_textfile_mtime_seconds > 120)
         for: 1m
         labels: { severity: warning }
         annotations: { summary: "Monitoring gets no data from {{ $labels.job }} {{ $labels.instance }}", runbook: "#monitoring-is-blind" }

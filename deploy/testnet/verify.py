@@ -87,7 +87,7 @@ def separation() -> None:
     doors = {f"{ip}:{port}": False for ip in [*VALIDATORS.values(), "172.31.5.2", "172.31.5.3"] for port in (26656, 26657, 26659, 26660, 9470)}
     public = [f"172.31.0.{n}" for n in (10, 11, 12, 13, 14, 15, 16, 17)]
     doors |= {f"{ip}:26656": True for ip in public}
-    doors |= {f"{ip}:{port}": False for ip in public for port in (26657, 1317, 9090)}
+    doors |= {f"{ip}:{port}": False for ip in public for port in (26657, 26660, 1317, 9090)}
     tests = " ".join(d.replace(":", "/") for d in doors)
     script = f"for d in {tests}; do (nc -z -w 2 ${{d%/*}} ${{d#*/}} 2>/dev/null && echo $d open || echo $d shut) & done; wait"
     out = run("docker", "run", "--rm", "--network", f"{PROJECT}_p2p", "--entrypoint", "sh", "wanger/wangerd-tools:devnet", "-c", script)

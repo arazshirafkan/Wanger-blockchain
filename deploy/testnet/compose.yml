@@ -73,11 +73,11 @@ services:
     volumes: [{ type: volume, source: network, target: /node, volume: { subpath: sentry3 } }]
   seed:
     <<: *node
-    networks: { p2p: { ipv4_address: 172.31.0.15 } }
+    networks: { p2p: { ipv4_address: 172.31.0.15 }, mon: { ipv4_address: 172.31.7.15 } }
     volumes: [{ type: volume, source: network, target: /node, volume: { subpath: seed } }]
   archive:
     <<: *node
-    networks: { p2p: { ipv4_address: 172.31.0.17 } }
+    networks: { p2p: { ipv4_address: 172.31.0.17 }, mon: { ipv4_address: 172.31.7.17 } }
     volumes: [{ type: volume, source: network, target: /node, volume: { subpath: archive } }]
   rpc:
     <<: *node
@@ -138,6 +138,7 @@ networks:
   v3: { internal: true, ipam: { config: [{ subnet: 172.31.4.0/24 }] } }
   s0: { internal: true, ipam: { config: [{ subnet: 172.31.5.0/24 }] } }
   back: { internal: true, ipam: { config: [{ subnet: 172.31.6.0/24 }] } }
+  mon: { internal: true, ipam: { config: [{ subnet: 172.31.7.0/24 }] } }
   edge:
 
 volumes:

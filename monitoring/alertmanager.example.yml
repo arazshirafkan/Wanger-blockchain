@@ -1,0 +1,29 @@
+# Example for an operator: how alerts reach a person. Nothing here is used by this repository, and no account is connected.
+# Copy it out of the repository. Credentials stay in files next to it, readable by Alertmanager only.
+route:
+  receiver: chat
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - { matchers: [severity="critical"], receiver: on-call, repeat_interval: 30m }
+    - { matchers: [severity="info"], receiver: nobody }
+
+receivers:
+  - name: nobody
+  # Any service with an incoming webhook.
+  - name: on-call
+    webhook_configs:
+      - send_resolved: true
+        url_file: /etc/alertmanager/secrets/on-call-url
+    email_configs:
+      - to: on-call@example.org
+        from: alerts@example.org
+        smarthost: mail.example.org:587
+        auth_username: alerts@example.org
+        auth_password_file: /etc/alertmanager/secrets/mail-password
+        send_resolved: true
+  - name: chat
+    slack_configs:
+      - { api_url_file: /etc/alertmanager/secrets/slack-url, channel: "#operations", send_resolved: true }

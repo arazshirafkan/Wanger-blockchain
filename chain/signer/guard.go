@@ -74,6 +74,7 @@ func New(key Key, state privval.FilePVLastSignState, statePath string, lastSigne
 	pv := privval.NewFilePV(external{key}, "", statePath)
 	pv.LastSignState.Height, pv.LastSignState.Round, pv.LastSignState.Step = state.Height, state.Round, state.Step
 	pv.LastSignState.Signature, pv.LastSignState.SignBytes = state.Signature, state.SignBytes
+	//nolint:forbidigo // the signer is no part of the state machine
 	g := &Guard{key: key, pv: pv, limits: limits, requests: rate.NewLimiter(limits.Requests, int(limits.Requests)), now: time.Now, record: record, since: lastSigned, ahead: limits.HeightBurst}
 	if state.Height == 0 {
 		g.ahead = math.Inf(1) // a new key: any height may be the first

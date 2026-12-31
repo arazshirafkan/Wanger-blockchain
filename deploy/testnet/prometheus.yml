@@ -1,0 +1,45 @@
+# Prometheus of the rehearsal. It is the only container that is in every inner network; it passes nothing on.
+global: { scrape_interval: 5s, evaluation_interval: 5s }
+rule_files: [alerts.yml, alerts.services.yml]
+alerting:
+  alertmanagers: [{ static_configs: [{ targets: ["alertmanager:9093"] }] }]
+
+scrape_configs:
+  - job_name: cometbft
+    static_configs:
+      - { targets: ["val0:26660", "val1:26660", "val2:26660", "val3:26660"], labels: { role: validator } }
+      - { targets: ["172.31.1.10:26660"], labels: { role: sentry, node: sentry0a } }
+      - { targets: ["172.31.1.11:26660"], labels: { role: sentry, node: sentry0b } }
+      - { targets: ["172.31.2.10:26660"], labels: { role: sentry, node: sentry1 } }
+      - { targets: ["172.31.3.10:26660"], labels: { role: sentry, node: sentry2 } }
+      - { targets: ["172.31.4.10:26660"], labels: { role: sentry, node: sentry3 } }
+      - { targets: ["172.31.7.15:26660"], labels: { role: seed, node: seed } }
+      - { targets: ["172.31.7.17:26660"], labels: { role: other, node: archive } }
+      - { targets: ["172.31.6.2:26660"], labels: { role: other, node: rpc } }
+    relabel_configs: [{ source_labels: [__address__], regex: "(val\\d):.*", target_label: node }]
+  - job_name: signer
+    static_configs: [{ targets: ["signer0:9470"], labels: { node: val0 } }]
+  - job_name: gateway
+    static_configs: [{ targets: ["gateway:9464"] }]
+  - job_name: proxy
+    static_configs:
+      - { targets: ["proxy-metrics:9113"], labels: { proxy: proxy } }
+      - { targets: ["web-metrics:9113"], labels: { proxy: web } }
+  - job_name: rpc
+    metrics_path: /probe
+    params: { module: [rpc], target: ["http://rpc:26657/health"] }
+    static_configs: [{ targets: ["blackbox:9115"], labels: { node: rpc } }]
+  - job_name: ready
+    metrics_path: /probe
+    params: { module: [ready] }
+    static_configs:
+      - { targets: ["http://gateway:8080/readyz"], labels: { node: gateway } }
+      - { targets: ["http://faucet:8081/healthz"], labels: { node: faucet } }
+      - { targets: ["http://web:8081/"], labels: { node: explorer } }
+      - { targets: ["http://web:8082/"], labels: { node: wallet } }
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { target_label: __address__, replacement: "blackbox:9115" }
+  - job_name: host
+    static_configs: [{ targets: ["host:9100"] }]
+    honor_labels: true

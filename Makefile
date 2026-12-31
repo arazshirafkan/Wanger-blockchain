@@ -27,9 +27,9 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
+.PHONY: test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
-	docker-services testnet-up testnet-verify testnet-down
+	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
 
 help: ## Show this list
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -67,9 +67,19 @@ test-sim: ## Random operations on all modules: invariants, export/import, determ
 test-fuzz: ## Arbitrary bytes as transactions and as key files
 	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
 	cd chain && go test ./tests/keyfiles -run '^$$' -fuzz FuzzKeyFile -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
+	cd chain && go test ./signer -run '^$$' -fuzz FuzzRequests -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
 
 test-e2e: build ## Real processes: use, faults, validator lifecycle (3 to 4 minutes)
 	cd chain && $(E2E) -run 'TestUse|TestFaults|TestValidatorLifecycle'
+
+test-distance: build ## Real processes: delay, split network, false peers, wrong clocks (about 3 minutes)
+	cd chain && $(E2E) -run 'TestDistance|TestClockDrift'
+
+test-genesis: build ## The ceremony for a genesis file of several operators, with a signed manifest
+	scripts/test_genesis.sh build/wangerd
+
+test-disk: ## A full disk under a validator. Needs "make docker"
+	scripts/test_disk_full.sh
 
 test-upgrade: build-rehearsal ## Real processes: a rehearsed, a failed and an abandoned upgrade (about 3 minutes)
 	cd chain && $(E2E) -run 'TestUpgrade'
@@ -119,12 +129,11 @@ fmt: ## Format the code
 vuln: ## Known vulnerabilities in code that is reachable
 	python3 scripts/check_vulnerabilities.py $(GOVULNCHECK)
 
-verify: lint build test test-e2e test-upgrade test-operations test-ibc vuln ## Everything a change must pass
+verify: lint build test test-e2e test-distance test-genesis test-upgrade test-operations test-ibc vuln ## Everything a change must pass
 
 docker: ## Build the node and tools images
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target node -t wanger/wangerd:devnet .
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target tools -t wanger/wangerd-tools:devnet .
-
 	docker build $(DOCKER_BUILD_FLAGS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --target signer -t wanger/signer:devnet .
 
 docker-services: ## Build the images of gateway, faucet, pages and proxy
@@ -137,8 +146,15 @@ testnet-up: docker docker-services ## Start the rehearsal of a public testnet: v
 testnet-verify: ## Separation, abuse, faults and the way of a user on the running rehearsal
 	python3 deploy/testnet/verify.py
 
+testnet-monitoring-up: ## Prometheus, Alertmanager and Grafana for the running rehearsal
+	$(TESTNET) -f deploy/testnet/monitoring.yml up -d prometheus alertmanager pager grafana blackbox host sizes proxy-metrics web-metrics
+	@echo "Grafana http://127.0.0.1:3000  Prometheus http://127.0.0.1:9095  Alertmanager http://127.0.0.1:9093"
+
+testnet-drill: ## Break the rehearsal and check that the alerts reach the pager and end
+	python3 deploy/testnet/drill.py
+
 testnet-down: ## Stop the rehearsal and delete its state and test keys
-	$(TESTNET) --profile cli down --volumes
+	$(TESTNET) -f deploy/testnet/monitoring.yml --profile cli down --volumes
 
 devnet-up: docker ## Start four validators in Docker (keeps existing state)
 	$(COMPOSE) up -d --wait node0 node1 node2 node3

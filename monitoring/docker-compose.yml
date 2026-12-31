@@ -47,7 +47,7 @@ services:
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/devnet.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/network.json
     tmpfs: [/tmp, "/var/lib/grafana:uid=472,gid=0"]
     volumes:
       - ./grafana/provisioning.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
@@ -83,16 +83,19 @@ services:
   sizes:
     <<: *service
     image: wanger/wangerd-tools:devnet
+    environment: { NODES: "node0 node1 node2 node3" }
     command:
       - sh
       - -c
       - |
         while :; do
           { echo '# TYPE wanger_data_bytes gauge'
-            for n in 0 1 2 3; do for d in application blockstore state tx_index cs.wal snapshots; do
-              k=$$(du -sk /data/node$$n/$$d /data/node$$n/$$d.db 2>/dev/null | awk '{s+=$$1} END {print s*1024}')
-              echo "wanger_data_bytes{node=\"node$$n\",store=\"$$d\"} $$k"
-            done; done; } > /sizes/data.tmp && mv /sizes/data.tmp /sizes/data.prom
+            for n in $$NODES; do for d in application blockstore state tx_index cs.wal snapshots; do
+              k=$$(du -sk /data/$$n/$$d /data/$$n/$$d.db 2>/dev/null | awk '{s+=$$1} END {print s*1024}')
+              echo "wanger_data_bytes{node=\"$$n\",store=\"$$d\"} $$k"
+            done; done
+            echo '# TYPE wanger_snapshot_height gauge'
+            for n in $$NODES; do echo "wanger_snapshot_height{node=\"$$n\"} $$(ls /data/$$n/snapshots 2>/dev/null | grep -E '^[0-9]+$$' | sort -n | tail -n 1 | grep . || echo 0)"; done; } > /sizes/data.tmp && mv /sizes/data.tmp /sizes/data.prom
           sleep 15
         done
     volumes:

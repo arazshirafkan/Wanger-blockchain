@@ -14,7 +14,39 @@ Parameters are in [`chain/networks/networks.go`](../../chain/networks/networks.g
 tests, not economic decisions. A new genesis for an existing network gets a new number at the end of the chain id,
 because a reused id would make old signatures valid again.
 
-## Create one
+## A network of several operators
+
+Nobody has to trust the person who publishes the file: it is made from public inputs, and the same inputs always give the same
+bytes. `scripts/test_genesis.sh` runs this procedure with two operators, and starts a network from the result. **Tested.**
+
+1. The coordinator publishes `accounts.csv` with the lines `address,uwang,purpose`, and the start time.
+2. Every operator makes the keys on their own machine and sends **only** the file that `wangerd genesis gentx` writes.
+3. Everybody who wants to check builds the file:
+
+   ```sh
+   wangerd genesis build testnet --accounts accounts.csv --gentxs gentxs/ --time 2027-03-01T12:00:00Z
+   ```
+
+   This refuses: another chain id, two allocations for one address, a stake above the balance, a consensus key used twice, a wrong signature,
+   changed parameters and a supply that does not fit. It starts the chain in memory and writes `genesis.json.manifest.json`: SHA-256 of the
+   file, chain id, time, accounts, supply, validators, software. `trial_hash` is the state after the genesis and one empty block in memory. It differs
+   when the software differs; it is **not** the hash of the first real block, which also stores its proposer.
+4. The coordinator signs the manifest with a key whose public half is published elsewhere, such as in the repository:
+
+   ```sh
+   openssl pkeyutl -sign -rawin -inkey coordinator.pem -in genesis.json.manifest.json -out genesis.json.manifest.json.sig
+   ```
+
+5. Every operator checks both before the start:
+
+   ```sh
+   openssl pkeyutl -verify -rawin -pubin -inkey coordinator.pub -in genesis.json.manifest.json -sigfile genesis.json.manifest.json.sig
+   wangerd genesis verify genesis.json genesis.json.manifest.json
+   ```
+
+No such key, list or file exists for a public network: that is a decision of the owner.
+
+## Step by step, for a local network
 
 [`devnet/scripts/init.sh`](../../devnet/scripts/init.sh) runs exactly these steps:
 

@@ -29,11 +29,11 @@ safe; new transactions wait. **Tested** with two of four validators gone.
 
 ## A validator misses blocks
 
-*Alerts: ValidatorsMissing, QuorumAtRisk.* At a third of missing power the chain stops, so with four equal validators one
+*Alerts: ValidatorsMissing, QuorumAtRisk, OwnValidatorSilent, ValidatorLeft.* At a third of missing power the chain stops, so with four equal validators one
 missing is already critical. **Tested.**
 
 Look for the node that is down or behind. If the node is healthy but does not sign: is its remote signer connected, is it
-jailed (`wangerd query slashing signing-infos`)? Then [VALIDATOR_RECOVERY.md](VALIDATOR_RECOVERY.md).
+jailed (`wangerd query slashing signing-infos`)? A jailed validator is no longer "missing", so ValidatorsMissing ends then although nothing is repaired: `OwnValidatorSilent` and `ValidatorLeft` stay. Then [VALIDATOR_RECOVERY.md](VALIDATOR_RECOVERY.md).
 
 ## Double signing
 
@@ -44,6 +44,43 @@ machine; the alert is tested with made-up numbers only.
 2. Find out why there were two. Usual causes: a failover that was too quick, a restored signing state, a cloned machine.
 3. Treat it as a stolen key until you know the reason.
 4. Two or more validators of different operators at the same time: suspect the software or an attack, tell all operators.
+
+## The signer does not sign
+
+Severity: critical. Owner: the operator of the validator. The network goes on; the validator is jailed after half of the signing window.
+
+1. `SignerDown`: is the process running? Read its log. `the signing state is missing` or `another signer uses`: see
+   [REMOTE_SIGNER.md](../security/REMOTE_SIGNER.md#when-something-breaks). **Never start a second signer with a copy of the key to be faster.**
+2. `SignerIdle`: the signer runs but the node does not ask. Is the node up? Is the private connection up? `the node is not the expected one` in
+   the log means that the node has another identity than before: somebody replaced it, or its `node_key.json` was lost.
+3. It is over when `wanger_signer_height` follows the height of the network.
+
+## The signer refuses requests
+
+Severity: critical. Owner: the operator of the validator. Until the opposite is proven, **the node was taken over**.
+
+1. Read the last lines of `audit.jsonl` of the signer. A few `conflicting data` right after a restart of the node are normal: the node asked again for a
+   block that it had forgotten. Everything else is not: `too far ahead`, `out of range`, `malformed request`, `regression` again and again.
+2. Not normal: stop the **node**, keep the signer and its log. Compare the node's binary and configuration with a clean installation.
+3. Set up a new node with a new `node_key.json` and point the signer to it. The consensus key never left the signer, so it stays valid.
+
+## Gateway or pages do not serve
+
+Severity: critical for users, no danger for the chain. Owner: whoever runs the gateway.
+
+1. `curl /readyz` names the reason. The node behind it: [A node is down](#a-node-is-down).
+2. `IndexBroken`: the database belongs to another chain, or the node lacks old blocks. The database can be deleted and is built again from the node; only API
+   keys, their usage and open submissions are lost. Back it up first.
+3. Users with open payments: their wallets hold the signed bytes and go on by themselves. Tell them **not** to pay again.
+
+## Somebody floods the RPC
+
+Severity: warning, critical when others suffer. Owner: whoever runs the proxy.
+
+1. The log of the proxy lists refused clients. One address: block it in the firewall. Many: lower `rate` in `deploy/nginx/common.conf`.
+2. Validators are not affected: they do not talk to the public RPC. If they are, the separation is broken; that is the real incident.
+3. An attack that fills the line must be stopped by the hosting provider. Nothing in this repository can do that.
+4. `KeyGuessing`: keys are 256 random bits, so guessing is hopeless. Look for a customer with an old key.
 
 ## A node is down
 

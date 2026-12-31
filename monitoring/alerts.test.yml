@@ -90,3 +90,24 @@ tests:
           - { labels: '{alertname="DiskLow"}', value: 1 }
           - { labels: '{alertname="StorageGrowsFast"}', value: 1 }
           - { labels: '{alertname="TargetDown"}', value: 1 }
+
+  - name: a validator is jailed, then comes back
+    interval: 5s
+    input_series:
+      - { series: 'cometbft_consensus_latest_block_height{node="node0",role="validator"}', values: "0+2x240" }
+      - { series: 'cometbft_consensus_validators{node="node0"}', values: "4x60 3x60 4x120" }
+      - { series: 'cometbft_consensus_validator_last_signed_height{node="node0",role="validator"}', values: "0+2x240" }
+      - { series: 'cometbft_consensus_validator_last_signed_height{node="node3",role="validator"}', values: "0+2x60 120x60 244+2x120" }
+      - { series: 'cometbft_consensus_missing_validators{node="node0"}', values: "0x240" }
+      # Restarted while it was jailed: it has no signature to show.
+      - { series: 'up{job="cometbft",node="node2",role="validator"}', values: "1x240" }
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: OwnValidatorSilent
+        exp_alerts:
+          - { exp_labels: { severity: critical, node: node3 }, exp_annotations: { summary: "The validator of node3 does not sign: jailed, without stake, or without its signer", runbook: "#a-validator-misses-blocks" } }
+          - { exp_labels: { severity: critical, node: node2, job: cometbft, role: validator }, exp_annotations: { summary: "The validator of node2 does not sign: jailed, without stake, or without its signer", runbook: "#a-validator-misses-blocks" } }
+      - eval_time: 9m
+        alertname: ValidatorLeft
+        exp_alerts: [{ exp_labels: { severity: warning }, exp_annotations: { summary: "1 validator(s) left the active set in the last hour", runbook: "#a-validator-misses-blocks" } }]
+      - { alertname: ValidatorLeft, eval_time: 12m, exp_alerts: [] }

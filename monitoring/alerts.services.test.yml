@@ -1,0 +1,69 @@
+# promtool test rules alerts.services.test.yml  (make monitoring-check)
+rule_files: [alerts.services.yml]
+evaluation_interval: 5s
+tests:
+  - name: healthy services are silent
+    interval: 5s
+    input_series:
+      - { series: 'up{job="signer",node="val0"}', values: "1x200" }
+      - { series: 'up{job="gateway"}', values: "1x200" }
+      - { series: 'up{job="proxy",proxy="proxy"}', values: "1x200" }
+      - { series: 'probe_success{job="ready",node="gateway"}', values: "1x200" }
+      - { series: 'wanger_signer_last_request_timestamp_seconds{node="val0"}', values: "0+5x200" }
+      - { series: 'wanger_signer_requests_total{node="val0",kind="vote",result="refused"}', values: "0x200" }
+      - { series: 'wanger_gateway_node_height', values: "1+2x200" }
+      - { series: 'wanger_gateway_index_height', values: "0+2x200" }
+      - { series: 'wanger_gateway_index_broken', values: "0x200" }
+      - { series: 'wanger_gateway_requests_total{status="200"}', values: "0+20x200" }
+      - { series: 'wanger_gateway_requests_total{status="502"}', values: "0 1x199" }
+      - { series: 'wanger_gateway_rate_limited_total', values: "0+1x200" }
+      - { series: 'wanger_gateway_open_transactions', values: "50x200" }
+      - { series: 'cometbft_consensus_latest_block_height{node="rpc"}', values: "0+2x200" }
+      - { series: 'wanger_snapshot_height{node="rpc"}', values: "0x200" }
+      - { series: 'nginx_connections_active{proxy="proxy"}', values: "50x200" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 15m, exp_samples: [{ value: 0 }] }
+
+  - name: the signer dies and comes back
+    interval: 5s
+    input_series:
+      - { series: 'up{job="signer",node="val0"}', values: "1x12 0x12 1x60" }
+    alert_rule_test:
+      - eval_time: 1m40s
+        alertname: SignerDown
+        exp_alerts: [{ exp_labels: { severity: critical, job: signer, node: val0 }, exp_annotations: { summary: "The signer of val0 does not answer; its validator misses blocks", runbook: "#the-signer-does-not-sign" } }]
+      - { alertname: SignerDown, eval_time: 3m, exp_alerts: [] }
+
+  - name: everything breaks at once, then is repaired
+    interval: 5s
+    input_series:
+      - { series: 'wanger_signer_last_request_timestamp_seconds{node="val0"}', values: "0x120 605+5x200" }
+      - { series: 'wanger_signer_requests_total{node="val0",kind="vote",result="refused"}', values: "0+1x120 120x200" }
+      - { series: 'up{job="gateway"}', values: "0x120 1x200" }
+      - { series: 'wanger_gateway_node_height', values: "100x120 100x200" }
+      - { series: 'wanger_gateway_index_height', values: "10x120 100x200" }
+      - { series: 'wanger_gateway_index_broken', values: "1x120 0x200" }
+      - { series: 'wanger_gateway_requests_total{status="200"}', values: "0+10x120 1200+10x200" }
+      - { series: 'wanger_gateway_requests_total{status="502"}', values: "0+10x120 1200x200" }
+      - { series: 'wanger_gateway_requests_total{status="401"}', values: "0+10x120 1200x200" }
+      - { series: 'wanger_gateway_rate_limited_total', values: "0+100x120 12000x200" }
+      - { series: 'wanger_gateway_open_transactions', values: "500x120 0x200" }
+      - { series: 'cometbft_consensus_latest_block_height{node="rpc"}', values: "1000x120 1000x200" }
+      - { series: 'wanger_snapshot_height{node="rpc"}', values: "500x120 990x200" }
+      - { series: 'nginx_connections_active{proxy="proxy"}', values: "900x120 10x200" }
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 9m
+        exp_samples:
+          - { labels: '{alertname="SignerIdle"}', value: 1 }
+          - { labels: '{alertname="SignerRefuses"}', value: 1 }
+          - { labels: '{alertname="ServiceDown"}', value: 1 }
+          - { labels: '{alertname="IndexBehind"}', value: 1 }
+          - { labels: '{alertname="IndexBroken"}', value: 1 }
+          - { labels: '{alertname="GatewayErrors"}', value: 1 }
+          - { labels: '{alertname="TransactionsStuck"}', value: 1 }
+          - { labels: '{alertname="SnapshotOld"}', value: 1 }
+          - { labels: '{alertname="RpcAbuse"}', value: 1 }
+          - { labels: '{alertname="ProxyCrowded"}', value: 1 }
+          - { labels: '{alertname="KeyGuessing"}', value: 1 }
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 20m, exp_samples: [{ value: 0 }] }

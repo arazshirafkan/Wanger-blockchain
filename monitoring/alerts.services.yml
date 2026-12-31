@@ -1,0 +1,67 @@
+# Alerts for the programs around the chain: signer, gateway, faucet, proxies. Used together with alerts.yml by the rehearsal in deploy/testnet.
+groups:
+  - name: signer
+    rules:
+      - alert: SignerDown
+        expr: up{job="signer"} == 0
+        for: 20s
+        labels: { severity: critical }
+        annotations: { summary: "The signer of {{ $labels.node }} does not answer; its validator misses blocks", runbook: "#the-signer-does-not-sign" }
+      - alert: SignerIdle
+        expr: time() - wanger_signer_last_request_timestamp_seconds > 30
+        for: 20s
+        labels: { severity: critical }
+        annotations: { summary: "The node {{ $labels.node }} has not asked its signer for {{ $value | humanizeDuration }}", runbook: "#the-signer-does-not-sign" }
+      - alert: SignerRefuses
+        expr: sum by (node) (increase(wanger_signer_requests_total{result="refused"}[5m])) > 3
+        labels: { severity: critical }
+        annotations: { summary: "The signer of {{ $labels.node }} refused {{ $value | humanize }} requests in 5 minutes", runbook: "#the-signer-refuses-requests" }
+
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"gateway|proxy"} == 0 or probe_success{job="ready"} == 0
+        for: 20s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} {{ $labels.node }}{{ $labels.proxy }} does not serve", runbook: "#gateway-or-pages-do-not-serve" }
+      - alert: IndexBehind
+        expr: wanger_gateway_node_height - wanger_gateway_index_height > 20
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "The index is {{ $value }} blocks behind its node", runbook: "#gateway-or-pages-do-not-serve" }
+      - alert: IndexBroken
+        expr: wanger_gateway_index_broken > 0
+        labels: { severity: critical }
+        annotations: { summary: "The indexer gave up: its database does not fit the chain", runbook: "#gateway-or-pages-do-not-serve" }
+      - alert: GatewayErrors
+        expr: sum(rate(wanger_gateway_requests_total{status=~"5.."}[2m])) / sum(rate(wanger_gateway_requests_total[2m])) > 0.05 and sum(rate(wanger_gateway_requests_total[2m])) > 0.5
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value | humanizePercentage }} of the answers of the gateway are errors", runbook: "#gateway-or-pages-do-not-serve" }
+      - alert: TransactionsStuck
+        expr: wanger_gateway_open_transactions > 100
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} submitted transactions wait for a block", runbook: "#blocks-are-slow" }
+      - alert: SnapshotOld
+        expr: scalar(max(cometbft_consensus_latest_block_height)) - max(wanger_snapshot_height > 0) > 200
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "The newest snapshot is {{ $value }} blocks old", runbook: "#resources-run-out" }
+
+  - name: abuse
+    rules:
+      - alert: RpcAbuse
+        expr: sum(rate(wanger_gateway_rate_limited_total[1m])) > 2
+        for: 10s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value | humanize }} requests per second are over the limit", runbook: "#somebody-floods-the-rpc" }
+      - alert: ProxyCrowded
+        expr: nginx_connections_active > 700
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.proxy }} has {{ $value }} open connections of 1024", runbook: "#somebody-floods-the-rpc" }
+      - alert: KeyGuessing
+        expr: sum(increase(wanger_gateway_requests_total{status="401"}[5m])) > 100
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value | humanize }} requests with unknown API keys in 5 minutes", runbook: "#somebody-floods-the-rpc" }
