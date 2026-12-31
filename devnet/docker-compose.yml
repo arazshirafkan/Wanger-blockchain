@@ -2,7 +2,7 @@
 name: wanger-devnet
 
 x-node: &node
-  image: wanger/wangerd:devnet
+  image: ${WANGERD_IMAGE:-wanger/wangerd:devnet}
   restart: unless-stopped
   depends_on:
     init: { condition: service_completed_successfully }

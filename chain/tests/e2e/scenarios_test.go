@@ -213,20 +213,7 @@ func TestValidatorLifecycle(t *testing.T) {
 	n.step("a new node starts from a snapshot", func(t *testing.T) {
 		n.waitHeight(n.nodes[0], 45) // snapshots are taken every 20 blocks
 		quick := n.addFullNode("quick")
-		trusted := n.height(n.nodes[0]) - 3
-		var block struct {
-			BlockID struct {
-				Hash string `json:"hash"`
-			} `json:"block_id"`
-		}
-		require.NoError(t, rpc(n.nodes[0], fmt.Sprintf("block?height=%d", trusted), &block))
-		for key, value := range map[string]string{
-			"statesync.enable": "true", "statesync.rpc_servers": tcp(n.nodes[0]) + "," + tcp(n.nodes[1]),
-			"statesync.trust_height": fmt.Sprint(trusted), "statesync.trust_hash": block.BlockID.Hash,
-			"statesync.trust_period": "29s", "statesync.discovery_time": "5s",
-		} {
-			n.must(quick.home, "config", "set", "config", key, value, "--skip-validate")
-		}
+		n.useStateSync(quick)
 		n.start(quick)
 		n.requireAgreement(n.nodes[0], quick)
 		s, err := n.status(quick)
@@ -276,6 +263,25 @@ func TestValidatorLifecycle(t *testing.T) {
 		n.requireProgress(joiner)
 	})
 	n.requireAgreement(n.nodes[0], n.nodes[1], n.nodes[2], n.nodes[3], joiner)
+}
+
+// useStateSync lets a new node start from a snapshot of the first two nodes.
+func (n *network) useStateSync(node *node) {
+	n.t.Helper()
+	trusted := n.height(n.nodes[0]) - 3
+	var block struct {
+		BlockID struct {
+			Hash string `json:"hash"`
+		} `json:"block_id"`
+	}
+	require.NoError(n.t, rpc(n.nodes[0], fmt.Sprintf("block?height=%d", trusted), &block))
+	for key, value := range map[string]string{
+		"statesync.enable": "true", "statesync.rpc_servers": tcp(n.nodes[0]) + "," + tcp(n.nodes[1]),
+		"statesync.trust_height": fmt.Sprint(trusted), "statesync.trust_hash": block.BlockID.Hash,
+		"statesync.trust_period": "29s", "statesync.discovery_time": "5s",
+	} {
+		n.must(node.home, "config", "set", "config", key, value, "--skip-validate")
+	}
 }
 
 func (n *network) powerIs(node *node, want int64) error {

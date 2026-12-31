@@ -30,8 +30,10 @@ const (
 type node struct {
 	name, home string
 	rpc        string
+	bin        string // another version of wangerd, if not empty
 	cmd        *exec.Cmd
 	exited     chan struct{}
+	logStart   int64 // size of the log file at the last start
 }
 
 type network struct {
@@ -42,13 +44,21 @@ type network struct {
 	extra    int
 }
 
+// longWindow lets a validator miss many blocks before it is jailed, for tests
+// that stop one validator again and again and look at something else.
+func longWindow(genesis string) string {
+	return strings.Replace(genesis, `"signed_blocks_window": "20"`, `"signed_blocks_window": "1000"`, 1)
+}
+
 // newNetwork creates and starts four validators with their own ports.
-func newNetwork(t *testing.T, basePort int) *network {
+func newNetwork(t *testing.T, basePort int, changeGenesis ...func(string) string) *network {
 	t.Helper()
 	bin := os.Getenv("WANGERD")
 	require.NotEmpty(t, bin, "set WANGERD to the wangerd binary")
 	n := &network{t: t, bin: bin, dir: t.TempDir(), basePort: basePort}
 
+	// Linux gives ports from 32768 on to outgoing connections, which could take one of ours.
+	require.LessOrEqual(t, basePort, 32000)
 	script, err := filepath.Abs("../../../devnet/scripts/init.sh")
 	require.NoError(t, err)
 	cmd := exec.Command("sh", script)
@@ -57,7 +67,16 @@ func newNetwork(t *testing.T, basePort int) *network {
 	require.NoError(t, err, string(out))
 
 	for i := range 4 {
-		n.nodes = append(n.nodes, n.newNode(i, fmt.Sprintf("node%d", i)))
+		node := n.newNode(i, fmt.Sprintf("node%d", i))
+		n.nodes = append(n.nodes, node)
+		for _, change := range changeGenesis {
+			path := filepath.Join(node.home, "config", "genesis.json")
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			changed := change(string(data))
+			require.NotEqual(t, string(data), changed)
+			require.NoError(t, os.WriteFile(path, []byte(changed), 0o600))
+		}
 	}
 	t.Cleanup(func() {
 		for _, node := range n.nodes {
@@ -97,17 +116,29 @@ func (n *network) newNode(index int, name string) *node {
 
 func (n *network) start(node *node, args ...string) {
 	n.t.Helper()
+	bin := n.bin
+	if node.bin != "" {
+		bin = node.bin
+	}
+	n.launch(node, exec.Command(bin, append([]string{"start", "--home", node.home, "--log_no_color"}, args...)...))
+}
+
+// launch starts a process that writes to the log file of the node or signer.
+func (n *network) launch(node *node, cmd *exec.Cmd) {
+	n.t.Helper()
 	log, err := os.OpenFile(filepath.Join(n.dir, node.name+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	require.NoError(n.t, err)
-	node.cmd = exec.Command(n.bin, append([]string{"start", "--home", node.home, "--log_no_color"}, args...)...)
-	node.cmd.Stdout, node.cmd.Stderr = log, log
-	require.NoError(n.t, node.cmd.Start())
-	node.exited = make(chan struct{})
-	go func(cmd *exec.Cmd, done chan struct{}) {
+	info, err := log.Stat()
+	require.NoError(n.t, err)
+	node.logStart = info.Size()
+	cmd.Stdout, cmd.Stderr = log, log
+	node.cmd, node.exited = cmd, make(chan struct{})
+	require.NoError(n.t, cmd.Start())
+	go func(done chan struct{}) {
 		_ = cmd.Wait()
 		_ = log.Close()
 		close(done)
-	}(node.cmd, node.exited)
+	}(node.exited)
 }
 
 // kill ends a node without warning, like a power cut.
@@ -132,7 +163,7 @@ func (n *network) signal(node *node, sig syscall.Signal) {
 
 // run calls the wangerd command line as the given home and returns its output.
 func (n *network) run(home string, args ...string) ([]byte, error) {
-	cmd := exec.Command(n.bin, append(args, "--home", home)...)
+	cmd := n.command(append(args, "--home", home)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -141,6 +172,8 @@ func (n *network) run(home string, args ...string) ([]byte, error) {
 	}
 	return out, nil
 }
+
+func (n *network) command(args ...string) *exec.Cmd { return exec.Command(n.bin, args...) }
 
 func (n *network) must(home string, args ...string) string {
 	n.t.Helper()
@@ -358,4 +391,19 @@ func tail(path string, lines int) string {
 	data, _ := os.ReadFile(path)
 	all := strings.Split(strings.TrimSpace(string(data)), "\n")
 	return strings.Join(all[max(0, len(all)-lines):], "\n")
+}
+
+// waitLog waits until a node writes a text after its last start.
+func (n *network) waitLog(node *node, text string) {
+	n.t.Helper()
+	n.eventually(func() error {
+		data, err := os.ReadFile(filepath.Join(n.dir, node.name+".log"))
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(string(data[node.logStart:]), text) {
+			return fmt.Errorf("not in the log of %s", node.name)
+		}
+		return nil
+	}, "%q in the log of %s", text, node.name)
 }

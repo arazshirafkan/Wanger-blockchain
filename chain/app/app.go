@@ -197,6 +197,7 @@ func New(
 		evidencetypes.StoreKey,
 		authzkeeper.StoreKey,
 	)
+	addUpgradeStores(keys)
 
 	// register streaming services
 	if err := bApp.RegisterStreamingServices(appOpts, keys); err != nil {
