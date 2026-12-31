@@ -15,7 +15,7 @@ Standard Cosmos SDK v0.55 transactions, so existing Cosmos tools work after the 
 |---|---|---|
 | Wrong signature, chain id or account number | 4 unauthorized | no |
 | Wrong sequence, or sent twice | 32 | no |
-| Fee below the node's floor (mempool only) | 13 | no |
+| Fee below the floor of the chain, or in another token | 13 | no |
 | Balance too small for the fee | 5 insufficient funds | no |
 | Balance too small for the amount | 5 insufficient funds | yes |
 | Zero or negative amount | 10 invalid coins | yes |

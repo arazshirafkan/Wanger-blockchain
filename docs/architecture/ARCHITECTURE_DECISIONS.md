@@ -11,13 +11,17 @@ last column says until when that is cheap.
 | 0004 | Standard modules only; nothing home-made where the SDK has it | Approved | |
 | 0005 | No minting: supply is fixed at genesis | Provisional | public testnet |
 | 0006 | Names, address prefix, coin type | Provisional | public testnet |
-| 0007 | Fee floor set per node | Provisional | public testnet |
+| 0007 | Fee floor set per node | Replaced by 0014 | |
 | 0008 | Optional SDK features are off | Provisional | any upgrade |
 | 0009 | No mainnet profile in the code | Approved | |
-| 0010 | EVM and bridges deferred | Approved | |
+| 0010 | EVM and bridges not built | Approved | |
 | 0011 | The unmaintained OpenPGP package is replaced by a maintained one | Provisional | any release |
 | 0012 | Own signer program made of CometBFT parts | Provisional | public testnet |
 | 0013 | Prometheus, Alertmanager and Grafana, local only | Provisional | any time |
+| 0014 | The fee floor is a rule of the chain | Provisional | any upgrade |
+| 0015 | IBC transfers with quotas, off by default | Provisional | any upgrade |
+| 0016 | Own small modules for identity and assets | Provisional | public testnet |
+| 0017 | Go code of the messages is generated | Provisional | any time |
 
 ## 0001 Sovereign layer 1
 
@@ -38,7 +42,7 @@ Left out: `mint` (0005), `epochs` (nothing needs it), and the deprecated circuit
 ## 0005 No minting
 
 The brief forbids arbitrary inflation. The strongest form is not a parameter set to zero, which a vote could change, but
-no code that mints: `x/mint` is not part of the application and no module account has the minter permission. Supply can
+no code that mints it: `x/mint` is not part of the application, and the only account that may mint is limited to IBC vouchers (0015). Supply can
 only fall (slashing and burned deposits). Validators earn fees only. If fees cannot pay for security, adding inflation
 is a software upgrade that everybody can see and must vote on. A test fails if any account gets the permission.
 
@@ -48,7 +52,7 @@ is a software upgrade that everybody can see and must vote on. A test fails if a
 coin type is 118, which all Cosmos chains share, so the same seed phrase gives the same key on other chains. Before a
 public testnet, register an own number (SLIP-44) and change it: later, wallets would no longer find their accounts.
 
-## 0007 Fee floor per node
+## 0007 Fee floor per node (replaced by 0014)
 
 Each node refuses transactions below `minimum-gas-prices` (default 0.025 uwang per gas). This is the SDK's behaviour and
 not a rule of consensus, so a proposer can accept less. Options for later: a check in the ante handler with a governance
@@ -66,7 +70,8 @@ of ignoring it. Replay protection is the account sequence alone.
 
 ## 0010 EVM and bridges
 
-Deferred. ibc-go v11.3.0 fits the selected versions, so IBC can be added by an upgrade.
+IBC: see 0015. EVM: see [EVM_DECISION.md](EVM_DECISION.md), not built. Bridges: not built, see
+[INTEROPERABILITY.md](INTEROPERABILITY.md).
 
 ## 0011 OpenPGP
 
@@ -85,3 +90,29 @@ signer with an outside review. [REMOTE_SIGNER.md](../security/REMOTE_SIGNER.md).
 CometBFT and the SDK already export Prometheus metrics, so nothing in the node had to be written. The stack is files in
 `monitoring/`, needs no account and no paid service, and publishes nothing outside the computer.
 [MONITORING.md](../operations/MONITORING.md).
+
+## 0014 Fee floor as a rule of the chain
+
+Replaces 0007. The module `fees` holds one lowest gas price in the state. The check runs when a block is executed, so a
+proposer cannot slip in a cheaper transaction. A node may ask for more in its own mempool, never for less. Fees are paid
+in the native token only. Governance can change the price between 0 and 1 `uwang`: with a higher floor nobody might be
+able to pay for the vote that lowers it. Considered and not taken: a price that moves with demand (EIP-1559 style), which
+is an economic decision and makes fees harder to predict.
+
+## 0015 IBC with quotas
+
+ibc-go v11.3.0 is made for exactly our versions. Included: token transfers (v1 channels), the client for CometBFT chains and
+the rate-limiting module. Left out, because nothing needs them: interchain accounts, packet forwarding, callbacks, Wasm
+clients, IBC v2 applications. The transfer module may mint, but the bank lets it mint only `ibc/...` vouchers, so 0005
+still holds. On the public testnet profile, and after the upgrade `v2`, transfers are off until a vote.
+
+## 0016 Identity and assets as own modules
+
+Existing modules (`x/nft` of the SDK, tokenfactory, wasm contracts) either are no longer maintained, create tradable coins or
+bring a virtual machine. Two small modules cover the need: [identity](../protocol/IDENTITY.md) and
+[assets](../protocol/ASSETS.md). No message has a field for free text about people.
+
+## 0017 Generated code
+
+`chain/proto` is the source of the Wanger messages; `make proto` generates the Go code with pinned tools, and CI checks that
+it is current. The SDKs are generated from the same files.
