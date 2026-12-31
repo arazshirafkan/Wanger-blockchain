@@ -15,6 +15,47 @@ between them. Do not use these numbers to promise anything about a public networ
 
 The local devnet and a testnet use longer pauses between blocks, so their latency is higher.
 
+## The release candidate, and the supported rate
+
+2026-12-31, commit `5544b1b`, same computer and settings. Raw data: [load-2026-12-31-v3.jsonl](data/load-2026-12-31-v3.jsonl).
+
+**Supported on this computer: 200 transfers per second.** Every run so far took that without loss and with a latency under 1.1 s. 400 is at the edge: earlier runs took all of it
+in time, this one 324 per second with a growing queue. Nothing was lost at 400. Beyond that is overload. A real network needs its own measurement.
+
+| Offered per s | In blocks per s | Block time ms | Latency p50 ms | p95 | p99 | Errors | Memory MiB (max) | Backlog gone after s | Accepted, never in a block |
+|---|---|---|---|---|---|---|---|---|---|
+| 25 | 24 | 715 | 580 | 900 | 944 | 0% | 398 | 0.31 | 0 of 500 |
+| 100 | 96 | 746 | 639 | 1002 | 1089 | 0% | 379 | 0.93 | 0 of 2003 |
+| 200 | 192 | 726 | 588 | 941 | 1039 | 0% | 493 | 0.71 | 0 of 4006 |
+| 400 | 324 | 861 | 1363 | 3201 | 3602 | 0% | 643 | 3.47 | 0 of 8019 |
+| 800 | 145 | 2093 | 8446 | 14689 | 14752 | 22.05% | 824 | 28.72 | 865 of 12527 |
+| 1600 | 111 | 2757 | 11654 | 17559 | 17819 | 50.31% | 1000 | 52.92 | 840 of 15965 |
+
+- This run was slower than the earlier ones everywhere, also for queries (1,085 to 5,907 answers per second instead of 1,524 to 8,364). The computer is shared, so runs differ by a
+  quarter or more. One run cannot say whether the software got slower.
+- Faults at 100 per second: a killed node caught up after 5.3 s, a frozen validator after 2.4 s, two missing validators stopped the chain until 2.4 s after their return, a new node was
+  ready from a snapshot after 8.1 s, a node with a full disk after 21 s. All nodes had the same state each time.
+- "Accepted, never in a block" counts what this generator lost, because it sends once and never looks again. What clients of our SDKs see is the next table.
+
+### Does every client learn the truth?
+
+`make test-reliability`: 30 seconds of payments for each rate, each followed by the Go SDK to its end; then every block is read and compared with what the clients were told, and every
+balance and sequence is computed again.
+
+The run with all five rates is not finished yet; its table comes here.
+
+"Until the client knows" is the time to the proven end. "In blocks per s" counts until the last payment has its end.
+
+**A smaller mempool does not repair the overload** (F12). 800 per second, two runs for 5000 and 1000 places, one for 2000 ([raw data](data/mempool-size-2026-12-31.jsonl)):
+
+| Places | In blocks per s | Expired, so to be paid again | p99 until the client knows |
+|---|---|---|---|
+| 5000 (default) | 109 to 121 | 0 | 135 to 146 s |
+| 2000 | 134 | 658 of 20,760 | 123 s |
+| 1000 | 143 to 148 | 1107 of 20,580; 2825 of 21,186 | 96 to 111 s |
+
+It gains a quarter and lets 3 to 13% of the payments expire. The default stays.
+
 ## Measured again after the master build
 
 2026-12-31, commit `7c48827`, same computer and settings, with the modules `fees`, `identity`, `assets` and IBC. Raw data:

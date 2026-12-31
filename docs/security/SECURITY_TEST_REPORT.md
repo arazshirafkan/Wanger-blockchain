@@ -36,7 +36,7 @@ Date: 2026-12-31, second milestone. Run by the development team on one machine, 
 | F9 | CometBFT v0.40: on `tcp://` neither node nor signer can check the other side | High if used | Not used: `wanger-signer` accepts only `noise://` |
 | F10 | CometBFT v0.40.1: near a full mempool about 4% of the accepted transactions disappear | Medium | Our clients check and send again; an alert fires earlier |
 | F11 | 1000 idle connections of one client block the RPC of a node. Consensus goes on | Medium | Closed behind the proxy of `deploy/`, tested |
-| F12 | Under overload the network does half of its best rate | Medium | Open: [report](../operations/LOAD_TEST_REPORT.md). Set a smaller mempool or a higher fee floor, after a test |
+| F12 | Under overload the network does half of its best rate | Medium | Open: [report](../operations/LOAD_TEST_REPORT.md). A smaller mempool was measured and does not repair it |
 
 ## Not tested
 

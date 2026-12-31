@@ -24,6 +24,7 @@ CRASH_TESTS := ^(TestCrash|TestLossOfPower|TestTheRepair)
 FUZZTIME ?= 30s
 LOAD ?= TestLoad(Rates|RPC|Faults|Limits)
 LOAD_SOAK ?= 1h
+RATES := 100,200,400,800,1600
 LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
@@ -123,7 +124,7 @@ test-load: build ## Measure rates, RPC clients, faults and limits on this comput
 	cd chain && $(LOADTEST) -timeout 60m -run '$(LOAD)' ./tests/e2e
 
 test-reliability: build ## Clients pay far above the capacity; every transaction needs a true end (about 6 minutes)
-	cd sdk/go && RELIABILITY=$(or $(RELIABILITY),100,400,800,1600) ../../scripts/with_network.sh go test -count=1 -v -timeout 60m -run TestReliability .
+	cd sdk/go && RELIABILITY=$(or $(RELIABILITY),$(RATES)) ../../scripts/with_network.sh go test -count=1 -v -timeout 60m -run TestReliability .
 
 test-power-loss: build ## Cut the power of a validator in a virtual machine under load, as root (needs QEMU; about 8 minutes without KVM)
 	cd sdk/go && go test -c -o ../../build/reliability.test .
