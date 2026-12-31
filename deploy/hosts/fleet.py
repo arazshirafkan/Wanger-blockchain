@@ -221,7 +221,7 @@ def one_by_one(machines: list[Machine], args, change) -> None:
         before = height(m)
         m.run(f"systemctl reset-failed {m.unit} || true; systemctl restart {m.unit}")
         if not recovered(m, before, args.wait):
-            m.run("; ".join(f"mv /usr/local/bin/{n} /usr/local/bin/{n}.failed; mv /usr/local/bin/{n}.previous /usr/local/bin/{n}" for n in names)
+            m.run("cd /usr/local/bin; " + "; ".join(f"mv {n} {n}.failed; mv {n}.previous {n}; [ ! -f {n}.before ] || mv {n}.before {n}.previous" for n in names)
                   + f"; systemctl reset-failed {m.unit} || true; systemctl restart {m.unit}")
             back = "it works again with the old program" if recovered(m, before, args.wait) else "THE OLD PROGRAM DOES NOT WORK EITHER, look at it now"
             raise RuntimeError(f"{m.name} did not recover in {args.wait} s, {back}. The machines after it were not touched")
@@ -232,7 +232,8 @@ def upgrade(m: Machine, args) -> list[str]:
     changed = []
     for name, data in programs(m, args.path).items():
         if digest(m, name) != hashlib.sha256(data).hexdigest():
-            m.run(f"cp -p /usr/local/bin/{name} /usr/local/bin/{name}.previous")
+            # A failed upgrade must not cost the way back to the version before it: that one waits as ".before".
+            m.run(f"cd /usr/local/bin; [ ! -f {name}.previous ] || mv {name}.previous {name}.before; cp -p {name} {name}.previous")
             m.put(data, f"/usr/local/bin/{name}", "755")
             changed.append(name)
     return changed

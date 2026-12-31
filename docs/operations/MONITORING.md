@@ -43,7 +43,7 @@ because it has none.
 
 ## Alerts
 
-`monitoring/alerts.yml` has 19 for the chain, `alerts.services.yml` 12 for signer, gateway and proxies. Each has a severity, a test with
+`monitoring/alerts.yml` has 20 for the chain, `alerts.services.yml` 12 for signer, gateway and proxies. Each has a severity, a test with
 made-up data, and a section in [INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md) with its owner and what to do; `make monitoring-check`
 fails when one is missing.
 
