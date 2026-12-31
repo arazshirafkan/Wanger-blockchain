@@ -92,6 +92,9 @@ at least two providers, all steps passed, 24 hours or more, and two weeks before
 They run without rights, may write only `/var/lib/wanger`, and systemd rates them 1.6 of 10 (lower is better). One option is missing:
 `MemoryDenyWriteExecute` crashes the JSON library of the SDK. Only the test with real systemd showed that.
 
+Before you rely on two sentries: a new sentry first knows only its validator and the other sentry, and looks for more every 30 seconds. Wait until the metric `cometbft_p2p_peers` is at least 4 on **both**.
+Name a sentry of another operator with `--peer` as well.
+
 ## Replace a machine
 
 | Machine | Do |

@@ -14,6 +14,9 @@ import urllib.request
 
 COMPOSE = ["docker", "compose", "-p", "wanger-devnet"]
 
+# This counter does not exist before a mempool was full. TestReliability checks its name while that happens.
+ONLY_AFTER_THE_FIRST = {"cometbft_mempool_rejected_txs"}
+
 
 def get(url: str):
     with urllib.request.urlopen(url, timeout=5) as answer:
@@ -57,6 +60,7 @@ def problem(targets: int = 13) -> str:
         rules = [r for g in get("http://127.0.0.1:9095/api/v1/rules")["data"]["groups"] for r in g["rules"]]
         # An alert on a metric that does not exist would never fire and nobody would know.
         names = {n for r in rules for n in re.findall(r"\b(?:cometbft|process|node|wanger|probe|nginx)_[a-z_]+\b", r["query"])}
+        names -= ONLY_AFTER_THE_FIRST
         missing = [n for n in sorted(names) if not query(f"last_over_time({n}[2m])")]
         if missing:
             return f"alerts use metrics that do not exist: {missing}"

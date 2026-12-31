@@ -198,7 +198,16 @@ def abuse() -> None:
     ok("explorer and wallet send their security rules")
 
 
+def sentry_peers(address: str) -> int:
+    out = run("docker", "run", "--rm", "--network", f"{PROJECT}_v0", "--entrypoint", "wget", "wanger/wangerd-tools:devnet", "-qO-", f"http://{address}:26660/metrics")
+    return int(sum(float(line.split()[-1]) for line in out.splitlines() if line.startswith("cometbft_p2p_peers{")))
+
+
 def faults() -> None:
+    # A new sentry first knows its validator and the other sentry only. It asks for more addresses every 30 s. Until it has some, the two are
+    # not a replacement for each other. An operator must wait for the same thing: docs/deployment/MULTI_MACHINE_DEPLOYMENT.md.
+    for address in ("172.31.1.10", "172.31.1.11"):
+        until(f"the sentry {address} to have friends outside", 120, lambda a=address: sentry_peers(a) >= 4)
     cut = {s: f"172.31.0.{n}" for s, n in (("sentry1", 12), ("sentry2", 13), ("sentry3", 14))}
     try:
         compose("kill", "sentry0a")

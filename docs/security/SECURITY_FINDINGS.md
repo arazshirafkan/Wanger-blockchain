@@ -1,6 +1,6 @@
 # Register of findings
 
-All findings of our own tests and reviews in three milestones. **No outside audit.** Severity is our judgement for a public network. Weaknesses that could be used against others are described only as far as an operator needs it.
+All findings of our own tests and reviews. How each was reproduced, how it could be used and what remains: [FINAL_ENGINEERING_AUDIT.md](../audit/FINAL_ENGINEERING_AUDIT.md). **No outside audit.** Severity is our judgement for a public network. Weaknesses that could be used against others are described only as far as an operator needs it.
 
 | # | Component | Finding | Severity | State | What remains |
 |---|---|---|---|---|---|
@@ -31,6 +31,15 @@ All findings of our own tests and reviews in three milestones. **No outside audi
 | F25 | node with a remote signer | Still writes an unused key file | Low | documented | It is not the key of the validator; do not confuse them |
 | F26 | iavl | A node that dies while it commits a large block could never start again. Found when a repeated load test failed once | High: a power cut during a busy time can hit several validators | fixed in `wangerd`, tested after every single write of a commit | Not reported upstream. The same during a real upgrade was tested only through the first block of a chain |
 | F27 | iavl | A full disk can end the process with a misleading error about a mutex | Low | documented in the runbook | Not reported upstream |
+| F28 | goleveldb | After a loss of power a block could count as complete while part of its data was missing | High | fixed: `chain/storage`, tested with simulated and with 12 virtual power cuts | Not reported upstream |
+| F29 | wangerd, our repair | With damaged records about the last block the repair would have removed good state | High | fixed: it checks every store first, removes one block at most, otherwise refuses | |
+| F30 | SDKs, gateway | A transaction that stood in a block but was refused before the fee was reported as finally failed, although it could still be executed. "Not found" was taken as proof too early | High: somebody could pay twice | fixed: an end needs a proof, tested in Go, TypeScript, Python and the gateway | Other people's clients may still do it |
+| F31 | gateway | The same transaction twice in the chain stopped the indexer for ever | High for the service | fixed: migration of the index, tested | |
+| F32 | genesis | Keys that are published in tests could get tokens in a public network | High | fixed: refused when building and checking a public genesis | A key copied by hand from a development network cannot be recognised |
+| F33 | names | Coin type 118 belongs to another chain | Medium | changed to 1, the number for test networks | A mainnet needs an own number |
+| F34 | SDK, fleet.py | A running node whose program file was renamed, or whose host got a new name, computed another state and stopped. Our own rollback did that | **Critical** for a validator: if a third of the power does it, the chain stops | fixed: fixed name for the settings, tested on running machines | Not reported upstream |
+| F35 | fleet.py | `install` replaced the program of all running machines at once, without a way back | Medium | fixed: `upgrade`, `rollback`, one machine at a time | Operators must agree among each other |
+| F36 | public documents | This repository described defects of other projects in detail before they were told | Medium | text removed; reports are private | **The history of git still has the old text** |
 
 ## For an outside audit
 

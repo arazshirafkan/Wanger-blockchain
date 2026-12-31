@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/cosmos/cosmos-sdk/codec/legacy"
 	"github.com/cosmos/cosmos-sdk/crypto"
@@ -106,6 +107,12 @@ func TestHostileFiles(t *testing.T) {
 		return crypto.EncodeArmor(kind, headers, data)
 	}
 	argon := map[string]string{"kdf": "argon2", "salt": "00112233445566778899AABBCCDDEEFF"}
+	// A file must not be able to ask for more work than an honest one does. The honest work is measured here, with the cost that the SDK
+	// uses, because a slow computer or the race detector makes both slower.
+	started := time.Now()
+	_, err := bcrypt.GenerateFromPassword([]byte(passphrase), 12)
+	require.NoError(t, err)
+	limit := 5*time.Second + 3*time.Since(started)
 	for name, file := range map[string]string{
 		"empty":             "",
 		"no block":          "just text\n",
@@ -131,7 +138,7 @@ func TestHostileFiles(t *testing.T) {
 				require.Error(t, err)
 				require.Nil(t, key)
 			})
-			require.Less(t, time.Since(started), 5*time.Second)
+			require.Less(t, time.Since(started), limit)
 		})
 	}
 }

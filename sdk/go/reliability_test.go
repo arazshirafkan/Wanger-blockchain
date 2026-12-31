@@ -193,6 +193,9 @@ func TestReliability(t *testing.T) {
 			require.NoError(t, f.Close())
 		}
 		require.Zero(t, r.NoEnd, "transactions without an end")
+		if r.Submissions["mempool_full"] > 0 {
+			require.Positive(t, r.DroppedByNode, "the alert TransactionsLost uses a metric that does not count")
+		}
 		require.Zero(t, r.WrongEnds, "a client was told something wrong")
 		require.Zero(t, r.Twice)
 		require.Zero(t, r.WrongBalances)
