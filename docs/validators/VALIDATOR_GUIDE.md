@@ -53,5 +53,8 @@ behaviour: wait for the jail time and unjail it.
 
 ## Security
 
+Every version before the first candidate computes a wrong state when its program file is renamed or replaced in place, or the host gets another name, while it
+runs. It then stops at the next block. Repaired since; with an old build stop the node first.
+
 Read [KEY_MANAGEMENT.md](../security/KEY_MANAGEMENT.md) first. Expose only the P2P port (26656). RPC, REST and gRPC of a
 validator stay private; `rpc.unsafe` stays off.

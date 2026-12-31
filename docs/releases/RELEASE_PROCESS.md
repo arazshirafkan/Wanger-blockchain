@@ -25,6 +25,18 @@ Below `v1.0.0` nothing is promised. SDKs, gateway and pages carry the number of 
 
 5. The owner signs `SHA256SUMS` with a key that is on no server (`SIGN_KEY=key.pem scripts/release.sh ...`) and publishes the files by hand.
 
+## The first candidate: a proposal
+
+| | |
+|---|---|
+| Tag | `v0.1.0-rc.1`, signed, on the commit that [FINAL_ENGINEERING_AUDIT.md](../audit/FINAL_ENGINEERING_AUDIT.md) names. **It does not exist. Only the owner may allow it** |
+| Command | `scripts/release_candidate.sh <commit> v0.1.0-rc.1 <directory>` (about 10 minutes) |
+| Content | programs, explorer, wallet, SDK packages, `operator-kit.tar.gz` (installation, sentries, proxies, monitoring, documents), `network-parameters.json`, `GENESIS_CHECK.txt`, `PROVENANCE.json`, `SHA256SUMS` |
+| Checked by the script | every file is built twice and equal; the program knows its version; a genesis for the public profile can be built with new keys and refuses published ones; no key or database in a file |
+| Not in it | a genesis, a key, an address of a server, a licence: those are decisions of the owner |
+
+`PROVENANCE.json` names commit and tools. It is a statement of whoever built it, not a proof by somebody else.
+
 ## What is in it
 
 `scripts/release.sh` takes only committed files, builds twice in different directories, the second time without cache, and stops when one byte differs.

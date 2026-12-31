@@ -27,6 +27,9 @@ most of them need people, not code.
 | 22 | Abuse | Proxy, API keys, fee floor, faucet limits | tested on one computer |
 | 23 | Recovery | [VALIDATOR_RECOVERY.md](../operations/VALIDATOR_RECOVERY.md), [BACKUP_AND_RESTORE.md](../operations/BACKUP_AND_RESTORE.md) | tested |
 
+All of it in one checked package: `scripts/release_candidate.sh`, see [RELEASE_PROCESS.md](../releases/RELEASE_PROCESS.md). The audit of 2026-12-31 and
+what it could not test: [FINAL_ENGINEERING_AUDIT.md](../audit/FINAL_ENGINEERING_AUDIT.md).
+
 Rehearse all of it: `make test-integration`; on "machines": `make test-hosts`.
 
 ## Proposals
@@ -48,13 +51,15 @@ that the network can be reset. No legal identity is asked for on the chain.
 
 | Open point | Who |
 |---|---|
-| Licence, names, coin type: [OWNER_DECISIONS.md](../governance/OWNER_DECISIONS.md) | owner |
+| Licence, names, coin type of a mainnet (test networks use 1): [OWNER_DECISIONS.md](../governance/OWNER_DECISIONS.md) | owner |
 | At least four, better seven, operators who are independent of each other | owner |
 | A run on real machines in different places for at least two weeks, with a real upgrade in it | operators |
 | Servers, domain, TLS certificates, protection against floods of the line | owner; costs money |
 | Receiver for alerts and a list of who answers when | operators |
+| The throughput halves when more is offered than fits (finding F12): accept it for a testnet, or wait for a repair | owner |
+| Acceptance test on those machines: `deploy/hosts/acceptance.py` | operators |
 | Outside review, at least of `chain/x`, `chain/signer` and the wallet | outside |
-| Reports to CometBFT and Cosmos SDK ([UPSTREAM_REPORTS.md](../security/UPSTREAM_REPORTS.md)) | owner approves |
+| Reports to CometBFT, Cosmos SDK, iavl and goleveldb; whether the old text in the history of git is removed ([UPSTREAM_REPORTS.md](../security/UPSTREAM_REPORTS.md)) | owner approves |
 | Legal view on giving out even worthless tokens, and on data that a gateway stores | lawyer |
 | Private vulnerability reports and branch protection on GitHub | owner |
 

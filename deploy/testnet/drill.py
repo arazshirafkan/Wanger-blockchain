@@ -87,6 +87,18 @@ def release() -> None:
     print("ok: val0 was jailed for its absence, and its operator released it", flush=True)
 
 
+def messages() -> set[tuple[str, str]]:
+    """What the pager was told: alert, and firing or resolved."""
+    lines = subprocess.run([*drill.COMPOSE, "logs", "--no-log-prefix", "pager"], capture_output=True, text=True, check=True).stdout.splitlines()
+    found = [json.loads(json.loads(line)["message"]) for line in lines if line.startswith('{"message"')]
+    return {(a["labels"]["alertname"], a["status"]) for m in found for a in m["alerts"]}
+
+
+def told(*names: str) -> None:
+    """Keep the fault until the message is out: Alertmanager waits 5 s, and says nothing about an alert that ends before that."""
+    verify.until(f"messages about {names}", 60, lambda: {(n, "firing") for n in names} <= messages())
+
+
 def main() -> None:
     release()
     visit()
@@ -98,11 +110,14 @@ def main() -> None:
         attacker.start()
         drill.compose("stop", "signer0", "gateway")
         drill.wait("signer and gateway are down", 120, {"SignerDown/val0", "ServiceDown/gateway", "OwnValidatorSilent/val0"}, {"ChainHalted", "RpcAbuse"})
+        told("SignerDown", "ServiceDown", "OwnValidatorSilent")
         drill.compose("start", "signer0", "gateway")
         drill.wait("the flood is noticed", 120, {"RpcAbuse"}, {"SignerDown", "ServiceDown"})
+        told("RpcAbuse")
         stop.set()
         drill.compose("stop", "val0", "rpc")
         drill.wait("a signer without its node, services without theirs", 150, {"SignerIdle/val0", "NodeDown/val0", "NodeDown/rpc", "RpcDown/rpc", "ServiceDown/gateway"}, {"ChainHalted"})
+        told("SignerIdle", "NodeDown")
     finally:
         stop.set()
         drill.compose("start", "signer0", "gateway", "val0", "rpc")
@@ -113,17 +128,17 @@ def main() -> None:
     try:
         guess_keys()
         drill.wait("a node is cut off, and somebody guesses keys", 180, {"FewPeers/archive", "NodeBehind/archive", "KeyGuessing"}, {"NodeDown", "ChainHalted"})
+        told("FewPeers", "NodeBehind", "KeyGuessing")
     finally:
         subprocess.run(["docker", "network", "connect", "--ip", "172.31.0.17", link, "wanger-testnet-archive-1"], check=True)
     for _ in range(3):
         drill.compose("restart", "archive")
         time.sleep(15)  # Prometheus must see each start
     drill.wait("a node starts again and again", 90, {"RestartLoop/archive", "NodeRestarted/archive"}, {"ChainHalted"})
+    told("RestartLoop")
     drill.wait("all alerts end after the repair", 240, absent=SERIOUS)
     time.sleep(15)
-    lines = subprocess.run([*drill.COMPOSE, "logs", "--no-log-prefix", "pager"], capture_output=True, text=True, check=True).stdout.splitlines()
-    messages = [json.loads(json.loads(line)["message"]) for line in lines if line.startswith('{"message"')]
-    got = {(a["labels"]["alertname"], a["status"]) for m in messages for a in m["alerts"]}
+    got = messages()
     want = {(name, state) for name in ("SignerDown", "SignerIdle", "ServiceDown", "RpcAbuse", "NodeDown", "OwnValidatorSilent", "FewPeers", "NodeBehind") for state in ("firing", "resolved")}
     want |= {("KeyGuessing", "firing"), ("RestartLoop", "firing")}  # they look back 5 and 10 minutes, so their end takes that long
     if missing := want - got:

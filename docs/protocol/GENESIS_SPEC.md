@@ -44,6 +44,9 @@ bytes. `scripts/test_genesis.sh` runs this procedure with two operators, and sta
    wangerd genesis verify genesis.json genesis.json.manifest.json
    ```
 
+`build` and `check-network` refuse a public network that gives tokens or power to a key which this repository or a well-known test phrase has published
+(`chain/networks/knownkeys.go`). They cannot recognise a key that somebody copied from an own development network: make new keys.
+
 No such key, list or file exists for a public network: that is a decision of the owner.
 
 ## Step by step, for a local network

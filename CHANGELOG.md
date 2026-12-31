@@ -17,7 +17,15 @@
 - `wanger-signer` limits what a node can ask for, keeps an audit log, has metrics and prints its public key.
 - `deploy/`: roles for nodes, proxy for a public RPC, setup of machines over SSH with systemd units, rehearsal of a public testnet.
 - `wangerd genesis build` and `verify`: same inputs, same file; manifest to sign.
-- Ten dashboards, 31 alerts, drills that check that messages arrive.
+- Ten dashboards, 32 alerts, drills that check that messages arrive.
 - Tests for delay, split networks, wrong clocks and a full disk. Releases that anybody can build again; scans of the images.
 - A node that dies inside a commit starts again. Before, a crash during a large block could keep it down for ever.
 - `wangerd keys import` no longer crashes on a key file whose encrypted part is too short.
+- **Operators:** a running node no longer computes another state when its program file is renamed or the host gets a new name. Before, that stopped it.
+- **Operators:** after a loss of power the node repairs its database only when the crash explains what it finds, and refuses otherwise.
+- **Clients:** the SDKs and the gateway report a payment as failed, expired or replaced only with a proof from the blocks. `wait` sends the same bytes again, never a new payment.
+- **Keys:** coin type 1, the number for test networks, instead of 118. An old test phrase now gives another address.
+- The index of the gateway accepts a transaction that is in two blocks.
+- A public genesis refuses keys that are published in tests.
+- `deploy/hosts`: upgrade one machine after the other, rollback, a check, an acceptance test for real machines.
+- `scripts/release_candidate.sh` makes and checks the whole package. Nothing is published.

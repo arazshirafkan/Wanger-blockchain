@@ -14,7 +14,7 @@
 | 1 Protocol: transaction life cycle, mempool, fee rule, RPC protection, upgrade from the first version | integration | `make test test-upgrade testnet-verify`; [life cycle](architecture/TRANSACTION_LIFECYCLE.md) |
 | 2 Network: roles, sentries, several machines, faults | rehearsed | `make testnet-verify test-hosts test-distance test-disk` |
 | 3 Signer: limits, log, metrics, interface for hardware | integration; hardware **untested** | `make test-operations`, `FuzzRequests` |
-| 4 Monitoring: 10 dashboards, 32 alerts, drills, runbooks | rehearsed; 11 alerts with real faults, the others with made-up data | `make monitoring-check testnet-drill` |
+| 4 Monitoring: 10 dashboards, 32 alerts, drills, runbooks | rehearsed; 15 alerts with real faults, the others with made-up data | `make monitoring-check testnet-drill` |
 | 5 Genesis, votes, economics | integration; economics is a paper for the owner | `make test-genesis`, `chain/app/gov_test.go`, [options](economics/ECONOMIC_MODEL_OPTIONS.md) |
 | 6 IBC between two local networks, repair of an expired client | integration | `make test-ibc` |
 | 6 EVM | not built; possible, best on a separate chain | [EVM_DECISION.md](architecture/EVM_DECISION.md) |
@@ -27,6 +27,8 @@
 | 13 Public testnet package | rehearsed; no network started | [PUBLIC_TESTNET_READINESS.md](deployment/PUBLIC_TESTNET_READINESS.md) |
 | 14 Licence, names | recommendations | [OWNER_DECISIONS.md](governance/OWNER_DECISIONS.md) |
 | 15 Integration, 24 steps | rehearsed | `make test-integration`; IBC: `make test-ibc` |
+
+What the audit after the build found and repaired: [FINAL_ENGINEERING_AUDIT.md](audit/FINAL_ENGINEERING_AUDIT.md).
 
 ## Blocked here, and why
 
