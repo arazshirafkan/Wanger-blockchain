@@ -60,7 +60,7 @@ receiver is connected.** The last column is a judgement, not a measurement.
 | [DoubleSigning](INCIDENT_RESPONSE.md#double-signing) | critical | at once | made-up data only | none known |
 | [ConsensusSlow](INCIDENT_RESPONSE.md#blocks-are-slow) | warning | 30s | made-up data only | a proposer that is away; long distances |
 | [MempoolFilling](INCIDENT_RESPONSE.md#blocks-are-slow) | warning | 30s | made-up data only | a short wave of payments |
-| [TransactionsLost](INCIDENT_RESPONSE.md#blocks-are-slow) | warning | at once | made-up data only; the metric was seen to count in `make test-reliability` | counts also refusals that the client was told about |
+| [TransactionsLost](INCIDENT_RESPONSE.md#blocks-are-slow) | warning | at once | made-up data only; the metric was seen to count in `make test-reliability` | counts also refusals that the client was told about; a Prometheus without history |
 | [NodeDown](INCIDENT_RESPONSE.md#a-node-is-down) | critical | 20s | real, rehearsal, message sent and ended | planned restart over 20 s |
 | [RpcDown](INCIDENT_RESPONSE.md#a-node-is-down) | warning | 20s | real, rehearsal, message sent and ended | planned restart over 20 s |
 | [NodeBehind](INCIDENT_RESPONSE.md#a-node-is-behind) | warning | 30s | real, rehearsal, message sent and ended | a new node that is catching up |

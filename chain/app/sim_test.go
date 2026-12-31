@@ -7,7 +7,6 @@ package app_test
 
 import (
 	"encoding/json"
-	"math/rand"
 	"sync"
 	"testing"
 
@@ -106,7 +105,8 @@ func TestAppStateDeterminism(t *testing.T) {
 	const runs = 3
 	seeds := []int64{simcli.NewConfigFromFlags().Seed}
 	if seeds[0] == simcli.DefaultSeedValue {
-		seeds = []int64{rand.Int63(), rand.Int63()}
+		// Fixed, so that a failure can be repeated. With random ones a run sometimes got a seed without validators, which the framework skips.
+		seeds = []int64{1, 2, 3}
 	}
 	var all []int64
 	for _, seed := range seeds {

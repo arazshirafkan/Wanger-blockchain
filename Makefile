@@ -67,7 +67,7 @@ test-race: ## The same tests with the race detector
 test-sim: ## Random operations on all modules: invariants, export/import, determinism
 	@# One process for each group: the framework frees no memory before the process ends. A skipped seed is a failure.
 	cd chain && set -o pipefail && for group in $(SIM_GROUPS); do go test -v -tags sims -timeout 30m ./app -run "^$$group$$" \
-		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true 2>&1 | ../scripts/count_tests.py $$([ $$group = TestAppStateDeterminism ] && echo 6 || echo 38) || exit 1; done
+		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true 2>&1 | ../scripts/count_tests.py $$([ $$group = TestAppStateDeterminism ] && echo 9 || echo 38) || exit 1; done
 
 test-fuzz: ## Arbitrary bytes as transactions and as key files
 	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME) -fuzzminimizetime 5x

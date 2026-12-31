@@ -113,3 +113,14 @@ tests:
         alertname: ValidatorLeft
         exp_alerts: [{ exp_labels: { severity: warning }, exp_annotations: { summary: "1 validator(s) left the active set in the last hour", runbook: "#a-validator-misses-blocks" } }]
       - { alertname: ValidatorLeft, eval_time: 12m, exp_alerts: [] }
+  # The first refusals of a node: the counter appears with a high value and then stands still.
+  - interval: 15s
+    input_series:
+      - { series: 'cometbft_mempool_rejected_txs{node="node0"}', values: "_x20 900x60" }
+      - { series: 'cometbft_mempool_rejected_txs{node="node1"}', values: "900x80" }
+    alert_rule_test:
+      - { alertname: TransactionsLost, eval_time: 4m, exp_alerts: [{ exp_labels: { severity: warning, node: node1 }, exp_annotations: { summary: "node1 did not keep 900 transactions in 5 minutes", runbook: "#blocks-are-slow" } }] }
+      - eval_time: 7m
+        alertname: TransactionsLost
+        exp_alerts: [{ exp_labels: { severity: warning, node: node0 }, exp_annotations: { summary: "node0 did not keep 900 transactions in 5 minutes", runbook: "#blocks-are-slow" } }]
+      - { alertname: TransactionsLost, eval_time: 12m, exp_alerts: [] }

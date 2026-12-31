@@ -40,6 +40,7 @@ All findings of our own tests and reviews. How each was reproduced, how it could
 | F34 | SDK, fleet.py | A running node whose program file was renamed, or whose host got a new name, computed another state and stopped. Our own rollback did that | **Critical** for a validator: if a third of the power does it, the chain stops | fixed: fixed name for the settings, tested on running machines | Not reported upstream |
 | F35 | fleet.py | `install` replaced the program of all running machines at once, without a way back | Medium | fixed: `upgrade`, `rollback`, one machine at a time | Operators must agree among each other |
 | F36 | public documents | This repository described defects of other projects in detail before they were told | Medium | text removed; reports are private | **The history of git still has the old text** |
+| F37 | alerts | KeyGuessing and TransactionsLost did not see the first wave after a start | Medium | fixed, tested | |
 
 ## For an outside audit
 

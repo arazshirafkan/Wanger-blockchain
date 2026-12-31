@@ -92,11 +92,19 @@ var errNotFound = fail(http.StatusNotFound, "not_found", "there is no such thing
 
 type handler func(r *http.Request) (any, error)
 
+// newRequestCounter begins with a zero for refused keys. Prometheus does not see the first value of a new counter as an increase, so
+// without the zero the first wave of guessed keys after a start would raise no alert.
+func newRequestCounter() *prometheus.CounterVec {
+	c := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wanger_gateway_requests_total", Help: "Answers by route and status."}, []string{"route", "status"})
+	c.WithLabelValues("refused", "401")
+	return c
+}
+
 // New returns the public handler and the one for metrics, which must stay internal. run writes the usage until its context ends.
 func New(o Options) (public, metrics http.Handler, run func(context.Context), err error) {
 	s := &server{
 		Options: o, limits: limiter{clients: map[string]*allowance{}}, usage: usageCounter{counts: map[int64]*[2]int64{}},
-		requests: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "wanger_gateway_requests_total", Help: "Answers by route and status."}, []string{"route", "status"}),
+		requests: newRequestCounter(),
 		duration: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "wanger_gateway_request_seconds", Help: "Time to answer.", Buckets: prometheus.ExponentialBuckets(0.002, 2.5, 9)}),
 		limited:  prometheus.NewCounter(prometheus.CounterOpts{Name: "wanger_gateway_rate_limited_total", Help: "Requests refused because of the rate limit."}),
 	}

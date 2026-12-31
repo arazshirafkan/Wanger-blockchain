@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,4 +51,20 @@ func TestNodeRoutes(t *testing.T) {
 	} {
 		require.Equal(t, want, nodeRoutes.MatchString(path), path)
 	}
+}
+
+// The alert KeyGuessing needs a zero before the first refused key.
+func TestRefusedKeysAreCountedFromZero(t *testing.T) {
+	r := prometheus.NewRegistry()
+	r.MustRegister(newRequestCounter())
+	found, err := r.Gather()
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	require.Len(t, found[0].Metric, 1)
+	require.Zero(t, found[0].Metric[0].GetCounter().GetValue())
+	labels := map[string]string{}
+	for _, l := range found[0].Metric[0].Label {
+		labels[l.GetName()] = l.GetValue()
+	}
+	require.Equal(t, map[string]string{"route": "refused", "status": "401"}, labels)
 }
