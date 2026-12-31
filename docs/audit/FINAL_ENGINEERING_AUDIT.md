@@ -3,8 +3,6 @@
 An audit by the same party that wrote the software. **It does not replace an independent audit.** Nothing was published, deployed or merged.
 Words: PASS (executed and good), PARTIAL, FAIL, NOT TESTED, OWNER DECISION REQUIRED.
 
-This document is being completed. A part that says NOT TESTED was not run on the present code yet.
-
 ## State of the repository at the start
 
 Checked with git and the GitHub API, not taken from the earlier report.
@@ -16,7 +14,7 @@ Checked with git and the GitHub API, not taken from the earlier report.
 | 15 CI jobs, all green | true for that commit, first attempt |
 | Default branch unchanged, no pull request | true |
 | Raw data of the measurements is kept | **only partly**: the last load run is there, the raw data of milestone 2 with the one-hour run was never kept |
-| One simulation seed is skipped | **not true for this code**: 38 of 38 seeds run, none is skipped. CI now fails if one is |
+| Seed 7601778 of 38 is skipped | not with this code: all 38 run. The framework skips only seeds that give a network without validators. **The determinism test could still be skipped in part**, because it took random seeds: CI met one on 2026-12-31. It has fixed seeds now, and a skip fails the run |
 | EVM is impossible with 6 decimals | **wrong**, corrected in [ADR 0020](../architecture/EVM_DECISION.md) |
 | Rollback on several machines works | **it did not**: it could stop a validator (F34) and lose the older version. Repaired and tested |
 
@@ -24,15 +22,43 @@ Checked with git and the GitHub API, not taken from the earlier report.
 
 | Subject | Class | Evidence and limits |
 |---|---|---|
-| Crash at every write, full disk, damaged records | PASS | 229 cases, state roots compared, none skipped |
-| Loss of power | PASS | 12 cuts of a virtual machine under load, 94 blocks with equal state roots. A real machine: NOT TESTED |
-| Final status of every transaction | PARTIAL | good at 100 and 800 per second on an earlier commit; must be repeated on the final one |
-| Behaviour under overload | FAIL | throughput halves (F12). Nothing is lost without notice, but the network gets slower |
-| Installation, upgrade and rollback over SSH | PASS | seven containers with systemd. Separate machines: NOT TESTED |
-| Whole product, user journey, alerts | NOT TESTED | is running on the present code |
-| 24 hours | NOT TESTED | |
-| Independent operators, hardware keys, outside audit | NOT TESTED | need people and devices |
-| Licence, coin type of a mainnet, economy, EVM | OWNER DECISION REQUIRED | [OWNER_DECISIONS.md](../governance/OWNER_DECISIONS.md) |
+| Crash at every write, full disk, partial writes, damaged records, repeated repair, snapshot | PASS | 229 cases, state roots compared, none skipped: `chain/app/crash_test.go` |
+| Loss of power | PASS | 12 cuts of a virtual machine under load, 94 blocks with equal state roots, no double signing. A real machine: NOT TESTED |
+| Final status of every transaction | PASS | 57,285 payments at 100 to 1600 per second: all with a proven end, none twice, none told wrong ([report](../operations/LOAD_TEST_REPORT.md)). Only for clients that follow our rules |
+| Supported rate | PASS | 200 per second on this computer, nothing missing. Not a promise about a network |
+| Behaviour under overload | FAIL | the rate falls to a third or less (F12). Nothing is lost without notice. A smaller mempool was measured and is no repair |
+| Whole product: wallet, faucet, payment, explorer, stake, vote, faults, restart, upgrade | PASS | 24 steps on a rehearsal in containers, 11 nodes with equal state; three journeys in Chromium |
+| IBC | PASS | between two local networks, no real one |
+| Alerts | PARTIAL | all 32 have a test and a section in the runbook; 15 were caused by real faults, 17 only by made-up data ([table](../operations/MONITORING.md)). **No person gets a message** |
+| Dashboards | PASS | all 81 queries have data on the rehearsal |
+| Installation, upgrade and rollback over SSH | PASS | seven containers with systemd |
+| Several real machines, places, operators | NOT TESTED | `deploy/hosts/acceptance.py` is ready |
+| 24 hours | NOT TESTED | see below |
+| CI | PASS | 15 jobs, nothing skipped without a reason; see below |
+| Release candidate | PARTIAL | built twice with equal bytes, checked; not signed, no tag. The arm64 files were never run |
+| Hardware keys, outside audit | NOT TESTED | need a device and other people |
+| Licence, coin type of a mainnet, economy, EVM, names | OWNER DECISION REQUIRED | [OWNER_DECISIONS.md](../governance/OWNER_DECISIONS.md) |
+
+## Tests that said something wrong
+
+An audit must look at its own instruments. These were found and repaired:
+
+| Test | What was wrong |
+|---|---|
+| `make test-reliability` | ran only the first of its rates, because of a comma in the Makefile, and said PASS |
+| Limit of 5 s for hostile key files | depended on the speed of the computer. It is now measured against the work for an honest file, plus 5 s |
+| Killing a sentry in the rehearsal | did not wait until both sentries knew the network. A new validator really has that weakness for some minutes: it is in the deployment guide |
+| Messages of alerts | the drill repaired the fault before the message was sent |
+| Simulation | a skipped seed did not fail the run; the determinism test had random seeds, so a run could not be repeated. Now they are fixed, and the number that ran is checked |
+| Alerts KeyGuessing and TransactionsLost | saw nothing when the first wave came right after a start (F37). CI found it, because it is slower than this computer |
+| `FuzzTransactionBytes` | **one run stopped answering after 45 s and was ended after 400 s. It did not happen again** in five longer runs with 460,000 inputs. The cause is unknown |
+
+Fuzzing for 45 to 60 seconds with each change finds only coarse mistakes. It is not enough alone, so a nightly workflow runs 20 minutes for each target
+(`.github/workflows/deep-tests.yml`; it begins only when it is on the default branch). Here `FuzzKeyFile` and `FuzzRequests` ran 5 minutes each without a finding.
+
+## Long run
+
+Not run yet. `deploy/testnet/endurance.py` is ready: a trial of 27 minutes passed with 1,274 payments and eight planned faults.
 
 ## Findings
 
@@ -76,3 +102,4 @@ Checked with git and the GitHub API, not taken from the earlier report.
 | F34 | Critical | SDK settings, fleet.py | rename the program of a running node | needs rights on the machine; our rollback did it | none | settings with a fixed name | TestARunningNodeCanBeRenamed, `make test-hosts` | upstream not fixed; look again at each upgrade | yes |
 | F35 | Medium | fleet.py | `install` on running machines | the operator | none | upgrade one by one, automatic return | `make test-hosts` | operators must agree among each other | no |
 | F36 | Medium | public repository | read an older version of UPSTREAM_REPORTS.md | whoever attacks other networks with the same software | none is known to be used | text removed, private reports | none | **the history still has it**; deleting it needs a forced push, which only the owner may allow | no |
+| F37 | Medium | alerts | restart the gateway, wait 5 minutes, guess 130 keys | whoever guesses keys right after a start | limit of requests | the counter begins with zero; the rule sees a new counter | TestRefusedKeysAreCountedFromZero, rule test, `make testnet-drill` | a wave before the first look of Prometheus, 5 s | no |
