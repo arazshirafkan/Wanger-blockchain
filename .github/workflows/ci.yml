@@ -99,3 +99,64 @@ jobs:
       - run: make devnet-upgrade
       - if: failure()
         run: docker compose -p wanger-devnet logs --tail 100
+
+  network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: "**/go.sum" }
+      - run: make test-genesis
+      - run: make test-distance
+
+  clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: "**/go.sum" }
+      # Python 3.13 and Node 22 are on the runner; the versions of all packages are locked.
+      - run: make test-gateway
+      - run: make test-sdk
+      - run: npx playwright install --with-deps chromium
+      - run: make test-web
+
+  machines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: "**/go.sum" }
+      # Eight containers with systemd and SSH, set up as real machines would be.
+      - run: make test-hosts
+
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - run: make testnet-up
+      - run: make testnet-verify
+      - run: make testnet-monitoring-up
+      - run: make testnet-drill
+      - run: make test-disk
+      - run: make scan-images
+      - if: failure()
+        run: docker compose -p wanger-testnet logs --tail 60
+
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: "**/go.sum" }
+      - run: ARCHS=amd64 scripts/release.sh HEAD dist

@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -81,6 +82,20 @@ func newRootCmd() *cobra.Command {
 				cmd.Println(id)
 			}
 			return err
+		},
+	})
+
+	root.AddCommand(&cobra.Command{
+		Use:   "pubkey",
+		Short: "Print the public consensus key, as \"wangerd genesis gentx --pubkey\" wants it",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := os.Stat(in(home).key); err != nil {
+				return err
+			}
+			key := privval.LoadFilePVEmptyState(in(home).key, "").Key.PubKey
+			cmd.Printf("{\"@type\":\"/cosmos.crypto.ed25519.PubKey\",\"key\":%q}\n", base64.StdEncoding.EncodeToString(key.Bytes()))
+			return nil
 		},
 	})
 

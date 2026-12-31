@@ -27,7 +27,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
+.PHONY: test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
 	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
 
@@ -74,6 +74,13 @@ test-e2e: build ## Real processes: use, faults, validator lifecycle (3 to 4 minu
 
 test-distance: build ## Real processes: delay, split network, false peers, wrong clocks (about 3 minutes)
 	cd chain && $(E2E) -run 'TestDistance|TestClockDrift'
+
+test-hosts: build ## deploy/hosts on eight containers with systemd and SSH: set up, break, replace, join (about 2 minutes)
+	docker build $(DOCKER_BUILD_FLAGS) -f deploy/hosts/Dockerfile.test -t wanger/machine:test deploy/hosts
+	python3 deploy/hosts/test.py
+
+scan-images: ## Known vulnerabilities and secrets in the images
+	scripts/scan_images.sh $(foreach i,wangerd signer gateway faucet web proxy,wanger/$(i):devnet)
 
 test-genesis: build ## The ceremony for a genesis file of several operators, with a signed manifest
 	scripts/test_genesis.sh build/wangerd

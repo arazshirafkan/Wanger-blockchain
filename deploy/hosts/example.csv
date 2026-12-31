@@ -1,0 +1,13 @@
+# The machines of ONE operator. The addresses are examples and lead nowhere.
+#   name     how you call it
+#   role     signer, or a role of deploy/configure.sh
+#   ssh      where your ssh reaches it, as root
+#   private  address in the network between your own machines
+#   public   address for other operators; "-" for signers and validators
+#   serves   signer: its validator. Sentry: its validators, separated by spaces
+name,role,ssh,private,public,serves
+signer-a,signer,root@signer-a.example.org,10.0.0.2,-,validator-a
+validator-a,validator,root@validator-a.example.org,10.0.0.3,-,
+sentry-a1,sentry,root@sentry-a1.example.org,10.0.0.4,203.0.113.4,validator-a
+sentry-a2,sentry,root@sentry-a2.example.org,10.0.0.5,203.0.113.5,validator-a
+rpc-a,rpc-private,root@rpc-a.example.org,10.0.0.6,203.0.113.6,

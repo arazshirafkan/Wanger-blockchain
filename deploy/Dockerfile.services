@@ -35,12 +35,19 @@ RUN --mount=type=secret,id=extra_ca --mount=type=cache,target=/root/.npm \
     if [ -f /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; npm ci --ignore-scripts
 RUN npm run build -w @wanger/sdk && npm run build -w @wanger/explorer && npm run build -w @wanger/wallet
 
-FROM nginxinc/nginx-unprivileged@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS proxy
+# The official image, changed to run without root: it writes to /tmp only. Packages may be newer than the image, so they are upgraded.
+FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682 AS nginx
+RUN --mount=type=secret,id=extra_ca \
+    if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; apk upgrade --no-cache; \
+    sed -i -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' \
+      -e 's#^http {#http {\n    client_body_temp_path /tmp/body; proxy_temp_path /tmp/proxy; fastcgi_temp_path /tmp/f; uwsgi_temp_path /tmp/u; scgi_temp_path /tmp/s;#' /etc/nginx/nginx.conf
+USER 101
 COPY deploy/nginx/common.conf /etc/nginx/common.conf
+
+FROM nginx AS proxy
 COPY deploy/nginx/rpc.conf /etc/nginx/conf.d/default.conf
 
-FROM nginxinc/nginx-unprivileged@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS web
-COPY deploy/nginx/common.conf /etc/nginx/common.conf
+FROM nginx AS web
 COPY deploy/nginx/page.conf /etc/nginx/page.conf
 COPY deploy/nginx/web.conf /etc/nginx/conf.d/default.conf
 COPY --from=pages /src/explorer/dist /srv/explorer

@@ -1,0 +1,46 @@
+# A Wanger node. The key of a validator belongs into a signer on another machine: wanger-signer.service.
+[Unit]
+Description=Wanger node
+Wants=network-online.target
+After=network-online.target
+# After ten failed starts in ten minutes it stays down, so that somebody looks.
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+User=wanger
+Group=wanger
+ExecStart=/usr/local/bin/wangerd start --home /var/lib/wanger/node
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+LimitNOFILE=65536
+
+# It may write its own directory and nothing else.
+StateDirectory=wanger
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Not MemoryDenyWriteExecute: the JSON library of the SDK (sonic) makes machine code while it runs.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

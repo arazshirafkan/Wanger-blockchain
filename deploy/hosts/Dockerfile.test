@@ -1,0 +1,8 @@
+# A machine for tests of deploy/hosts: Debian with systemd and SSH, as a rented server would be. It is privileged: for tests only.
+FROM debian:12-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+RUN --mount=type=secret,id=extra_ca apt-get update -qq && apt-get install -qqy --no-install-recommends systemd systemd-sysv openssh-server openssh-client python3 curl > /dev/null \
+    && rm -rf /var/lib/apt/lists /etc/ssh/ssh_host_* && systemctl mask -- systemd-logind.service getty.target console-getty.service && systemctl enable ssh
+# Every machine makes its own SSH identity at its first start.
+RUN mkdir -p /etc/systemd/system/ssh.service.d && printf '[Service]\nExecStartPre=\nExecStartPre=/usr/bin/ssh-keygen -A\nExecStartPre=/usr/sbin/sshd -t\n' > /etc/systemd/system/ssh.service.d/keys.conf
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
