@@ -1,0 +1,92 @@
+# Limits fit the devnet: four equal validators, a block every 2 to 3 seconds.
+# Each alert names its section in docs/operations/INCIDENT_RESPONSE.md. Tests: alerts.test.yml.
+groups:
+  - name: chain
+    rules:
+      - alert: ChainHalted
+        expr: max(cometbft_consensus_latest_block_height) - max(cometbft_consensus_latest_block_height offset 1m) == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "No new block for more than a minute", runbook: "#the-chain-has-stopped" }
+      - alert: ValidatorsMissing
+        expr: max(cometbft_consensus_missing_validators) > 0
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} validator(s) do not sign", runbook: "#a-validator-misses-blocks" }
+      - alert: QuorumAtRisk
+        expr: max(cometbft_consensus_missing_validators_power / cometbft_consensus_validators_power) >= 0.25
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $value | humanizePercentage }} of the voting power is missing; at one third the chain stops", runbook: "#a-validator-misses-blocks" }
+      - alert: DoubleSigning
+        expr: max(max_over_time(cometbft_consensus_byzantine_validators[10m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: "Evidence of double signing is in a block", runbook: "#double-signing" }
+      - alert: ConsensusSlow
+        expr: max(cometbft_consensus_rounds) >= 2 or max(rate(cometbft_consensus_block_interval_seconds_sum[1m]) / rate(cometbft_consensus_block_interval_seconds_count[1m])) > 10
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "Blocks need several rounds or more than 10 s", runbook: "#blocks-are-slow" }
+      - alert: MempoolFilling
+        expr: max(cometbft_mempool_size) > 4000
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} of 5000 places in the mempool are taken", runbook: "#blocks-are-slow" }
+
+  - name: node
+    rules:
+      - alert: NodeDown
+        expr: up{job="cometbft"} == 0
+        for: 20s
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.node }} does not answer", runbook: "#a-node-is-down" }
+      - alert: RpcDown
+        expr: probe_success{job="rpc"} == 0
+        for: 20s
+        labels: { severity: warning }
+        annotations: { summary: "The RPC of {{ $labels.node }} does not answer", runbook: "#a-node-is-down" }
+      - alert: NodeBehind
+        expr: scalar(max(cometbft_consensus_latest_block_height)) - cometbft_consensus_latest_block_height > 10
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} is {{ $value }} blocks behind", runbook: "#a-node-is-behind" }
+      - alert: FewPeers
+        expr: cometbft_p2p_peers < 2
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} has {{ $value }} peer(s)", runbook: "#a-node-is-behind" }
+      - alert: NodeRestarted
+        expr: changes(process_start_time_seconds{job="cometbft"}[10m]) > 0
+        labels: { severity: info }
+        annotations: { summary: "{{ $labels.node }} restarted {{ $value }} time(s) in 10 minutes", runbook: "#a-node-is-down" }
+      - alert: RestartLoop
+        expr: changes(process_start_time_seconds{job="cometbft"}[10m]) >= 3
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.node }} restarts again and again", runbook: "#a-node-is-down" }
+
+  - name: resources
+    rules:
+      - alert: MemoryHigh
+        expr: process_resident_memory_bytes{job="cometbft"} > 2e9
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} uses {{ $value | humanize1024 }}B of memory", runbook: "#resources-run-out" }
+      - alert: CpuHigh
+        expr: rate(process_cpu_seconds_total{job="cometbft"}[2m]) > 1.5
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} uses {{ $value }} CPU cores", runbook: "#resources-run-out" }
+      - alert: DiskLow
+        expr: min(node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.1
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $value | humanizePercentage }} of the disk is free; a full disk stops the node", runbook: "#resources-run-out" }
+      - alert: StorageGrowsFast
+        expr: sum by (node) (delta(wanger_data_bytes[30m])) > 2e9
+        labels: { severity: warning }
+        annotations: { summary: "The databases of {{ $labels.node }} grew by {{ $value | humanize1024 }}B in 30 minutes", runbook: "#resources-run-out" }
+      - alert: TargetDown
+        expr: up{job!="cometbft"} == 0 or (time() - node_textfile_mtime_seconds > 120)
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Monitoring gets no data from {{ $labels.job }} {{ $labels.instance }}", runbook: "#monitoring-is-blind" }

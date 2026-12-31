@@ -1,0 +1,92 @@
+# promtool test rules alerts.test.yml  (make monitoring-check)
+rule_files: [alerts.yml]
+evaluation_interval: 5s
+tests:
+  - name: a healthy network is silent
+    interval: 5s
+    input_series:
+      - { series: 'cometbft_consensus_latest_block_height{node="node0"}', values: "1+2x200" }
+      - { series: 'cometbft_consensus_latest_block_height{node="node1"}', values: "0+2x200" }
+      - { series: 'cometbft_consensus_missing_validators{node="node0"}', values: "0x200" }
+      - { series: 'cometbft_consensus_missing_validators_power{node="node0"}', values: "0x200" }
+      - { series: 'cometbft_consensus_validators_power{node="node0"}', values: "2000000x200" }
+      - { series: 'cometbft_consensus_byzantine_validators{node="node0"}', values: "0x200" }
+      - { series: 'cometbft_consensus_rounds{node="node0"}', values: "0 1 0x198" }
+      - { series: 'cometbft_p2p_peers{node="node0"}', values: "3x200" }
+      - { series: 'cometbft_mempool_size{node="node0"}', values: "100x200" }
+      - { series: 'up{job="cometbft",node="node0"}', values: "1x200" }
+      - { series: 'probe_success{job="rpc",node="node0"}', values: "1x200" }
+      - { series: 'process_start_time_seconds{job="cometbft",node="node0"}', values: "1000x200" }
+      - { series: 'process_resident_memory_bytes{job="cometbft",node="node0"}', values: "300000000x200" }
+      - { series: 'process_cpu_seconds_total{job="cometbft",node="node0"}', values: "0+1x200" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: "50x200" }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: "100x200" }
+      - { series: 'wanger_data_bytes{node="node0",store="application"}', values: "0+1000x200" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 15m, exp_samples: [{ value: 0 }] }
+
+  - name: the chain stops, then goes on
+    interval: 5s
+    input_series:
+      - { series: 'cometbft_consensus_latest_block_height{node="node0"}', values: "0+2x60 120x30 122+2x60" }
+    alert_rule_test:
+      - { alertname: ChainHalted, eval_time: 5m30s, exp_alerts: [] }
+      - eval_time: 7m
+        alertname: ChainHalted
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "No new block for more than a minute", runbook: "#the-chain-has-stopped" } }]
+      - { alertname: ChainHalted, eval_time: 9m, exp_alerts: [] }
+
+  - name: one of four validators is gone
+    interval: 5s
+    input_series:
+      - { series: 'cometbft_consensus_missing_validators{node="node0"}', values: "0x12 1x60" }
+      - { series: 'cometbft_consensus_missing_validators_power{node="node0"}', values: "0x12 500000x60" }
+      - { series: 'cometbft_consensus_validators_power{node="node0"}', values: "2000000x90" }
+      - { series: 'up{job="cometbft",node="node3"}', values: "1x12 0x60" }
+      - { series: 'probe_success{job="rpc",node="node3"}', values: "1x12 0x60" }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ValidatorsMissing
+        exp_alerts: [{ exp_labels: { severity: warning }, exp_annotations: { summary: "1 validator(s) do not sign", runbook: "#a-validator-misses-blocks" } }]
+      - eval_time: 3m
+        alertname: QuorumAtRisk
+        exp_alerts: [{ exp_labels: { severity: critical }, exp_annotations: { summary: "25% of the voting power is missing; at one third the chain stops", runbook: "#a-validator-misses-blocks" } }]
+      - eval_time: 3m
+        alertname: NodeDown
+        exp_alerts: [{ exp_labels: { severity: critical, job: cometbft, node: node3 }, exp_annotations: { summary: "node3 does not answer", runbook: "#a-node-is-down" } }]
+      - eval_time: 3m
+        alertname: RpcDown
+        exp_alerts: [{ exp_labels: { severity: warning, job: rpc, node: node3 }, exp_annotations: { summary: "The RPC of node3 does not answer", runbook: "#a-node-is-down" } }]
+
+  - name: rare events
+    interval: 5s
+    input_series:
+      - { series: 'cometbft_consensus_byzantine_validators{node="node0"}', values: "0x12 1 0x60" }
+      - { series: 'cometbft_consensus_rounds{node="node0"}', values: "3x90" }
+      - { series: 'cometbft_mempool_size{node="node0"}', values: "4900x90" }
+      - { series: 'cometbft_p2p_peers{node="node0"}', values: "1x90" }
+      - { series: 'cometbft_consensus_latest_block_height{node="node0"}', values: "100+1x90" }
+      - { series: 'cometbft_consensus_latest_block_height{node="node1"}', values: "50+1x90" }
+      - { series: 'process_start_time_seconds{job="cometbft",node="node0"}', values: "1x10 2x10 3x10 4x50" }
+      - { series: 'process_resident_memory_bytes{job="cometbft",node="node0"}', values: "3000000000x90" }
+      - { series: 'process_cpu_seconds_total{job="cometbft",node="node0"}', values: "0+15x90" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: "5x90" }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: "100x90" }
+      - { series: 'wanger_data_bytes{node="node0",store="application"}', values: "0+100000000x90" }
+      - { series: 'up{job="host",instance="host:9100"}', values: "0x90" }
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 7m
+        exp_samples:
+          - { labels: '{alertname="DoubleSigning"}', value: 1 }
+          - { labels: '{alertname="ConsensusSlow"}', value: 1 }
+          - { labels: '{alertname="MempoolFilling"}', value: 1 }
+          - { labels: '{alertname="FewPeers"}', value: 1 }
+          - { labels: '{alertname="NodeBehind"}', value: 1 }
+          - { labels: '{alertname="NodeRestarted"}', value: 1 }
+          - { labels: '{alertname="RestartLoop"}', value: 1 }
+          - { labels: '{alertname="MemoryHigh"}', value: 1 }
+          - { labels: '{alertname="CpuHigh"}', value: 1 }
+          - { labels: '{alertname="DiskLow"}', value: 1 }
+          - { labels: '{alertname="StorageGrowsFast"}', value: 1 }
+          - { labels: '{alertname="TargetDown"}', value: 1 }

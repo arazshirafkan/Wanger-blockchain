@@ -1,0 +1,109 @@
+# Monitoring for the devnet: used together with devnet/docker-compose.yml, see "make monitoring-up".
+# Everything is published on 127.0.0.1 only. Alerts stay in Alertmanager; nothing is sent anywhere.
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [chain]
+  logging:
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  prometheus:
+    <<: *service
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    ports: ["127.0.0.1:9095:9090"]
+
+  alertmanager:
+    <<: *service
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+
+  grafana:
+    <<: *service
+    image: grafana/grafana:13.0.16@sha256:5cf32674cdaa0bea5946ed2cfa4aa99ed7dc14e1665f365d6b45828e1c3d6e29
+    environment:
+      # No accounts and no passwords: visitors can look, changes are made in the files.
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/devnet.json
+    tmpfs: [/tmp, "/var/lib/grafana:uid=472,gid=0"]
+    volumes:
+      - ./grafana/provisioning.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/files.yml:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+
+  # Asks the RPC and REST ports like a client would.
+  blackbox:
+    <<: *service
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: ["./blackbox.yml:/etc/blackbox/blackbox.yml:ro"]
+
+  # Load, memory and disk of the computer, without access to its files. The disk is the one that holds the Docker volumes.
+  host:
+    <<: *service
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    command:
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.loadavg
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|etc)($$|/)
+      # The overlay of the container reports the disk under Docker; it is excluded by default.
+      - --collector.filesystem.fs-types-exclude=^(proc|sysfs|cgroup2?|devpts|mqueue|tmpfs)$$
+      - --collector.textfile
+      - --collector.textfile.directory=/sizes
+    volumes: ["sizes:/sizes:ro"]
+
+  # Writes the size of each node's databases. It sees the data directories read-only, never config/ with the keys.
+  sizes:
+    <<: *service
+    image: wanger/wangerd-tools:devnet
+    command:
+      - sh
+      - -c
+      - |
+        while :; do
+          { echo '# TYPE wanger_data_bytes gauge'
+            for n in 0 1 2 3; do for d in application blockstore state tx_index cs.wal snapshots; do
+              k=$$(du -sk /data/node$$n/$$d /data/node$$n/$$d.db 2>/dev/null | awk '{s+=$$1} END {print s*1024}')
+              echo "wanger_data_bytes{node=\"node$$n\",store=\"$$d\"} $$k"
+            done; done; } > /sizes/data.tmp && mv /sizes/data.tmp /sizes/data.prom
+          sleep 15
+        done
+    volumes:
+      - sizes:/sizes
+      - { type: volume, source: node0, target: /data/node0, read_only: true, volume: { subpath: data } }
+      - { type: volume, source: node1, target: /data/node1, read_only: true, volume: { subpath: data } }
+      - { type: volume, source: node2, target: /data/node2, read_only: true, volume: { subpath: data } }
+      - { type: volume, source: node3, target: /data/node3, read_only: true, volume: { subpath: data } }
+
+volumes:
+  prometheus:
+  alertmanager:
+  sizes:
+    driver_opts: { type: tmpfs, device: tmpfs, o: "size=1m,uid=65532,gid=65532,mode=0755" }

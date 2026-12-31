@@ -94,6 +94,9 @@ configure() { # configure <node>
   setting "$h" app grpc.address "$bind:$(port 9090 200 "$i")"
   setting "$h" app api.enable true
   setting "$h" app api.address "tcp://$bind:$(port 1317 300 "$i")"
+  # Metrics of the SDK modules, on /metrics?format=prometheus of the REST port.
+  setting "$h" app telemetry.enabled true
+  setting "$h" app telemetry.prometheus-retention-time 60
   setting "$h" app state-sync.snapshot-interval 20
   setting "$h" app state-sync.snapshot-keep-recent 3
   setting "$h" client chain-id "$CHAIN_ID"

@@ -1,0 +1,13 @@
+# Alerts are shown on http://127.0.0.1:9093 and sent nowhere. An operator adds a
+# receiver with credentials in a file outside this repository.
+route:
+  receiver: local
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 4h
+receivers: [{ name: local }]
+inhibit_rules:
+  # A stopped chain and a dead node explain the smaller alerts.
+  - { source_matchers: [alertname="ChainHalted"], target_matchers: [alertname=~"ConsensusSlow|NodeBehind"] }
+  - { source_matchers: [alertname="NodeDown"], target_matchers: [alertname=~"RpcDown|NodeBehind|FewPeers|TargetDown"], equal: [node] }

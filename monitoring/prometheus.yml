@@ -1,0 +1,30 @@
+global: { scrape_interval: 5s, evaluation_interval: 5s }
+rule_files: [alerts.yml]
+alerting:
+  alertmanagers: [{ static_configs: [{ targets: ["alertmanager:9093"] }] }]
+
+scrape_configs:
+  - job_name: cometbft
+    static_configs: [{ targets: ["node0:26660", "node1:26660", "node2:26660", "node3:26660"] }]
+    relabel_configs: [{ source_labels: [__address__], regex: "([^:]+):.*", target_label: node }]
+
+  # The SDK endpoint repeats all metrics of the process; keep only its own.
+  - job_name: sdk
+    metrics_path: /metrics
+    params: { format: [prometheus] }
+    static_configs: [{ targets: ["node0:1317", "node1:1317", "node2:1317", "node3:1317"] }]
+    relabel_configs: [{ source_labels: [__address__], regex: "([^:]+):.*", target_label: node }]
+    metric_relabel_configs: [{ source_labels: [__name__], regex: "tx_.*|pre_blocker.*|begin_blocker.*|end_blocker.*|server_info", action: keep }]
+
+  - job_name: rpc
+    metrics_path: /probe
+    params: { module: [rpc] }
+    static_configs: [{ targets: ["node0:26657", "node1:26657", "node2:26657", "node3:26657"] }]
+    relabel_configs:
+      - { source_labels: [__address__], regex: "([^:]+):.*", target_label: node }
+      - { source_labels: [__address__], target_label: __param_target, replacement: "http://$1/health" }
+      - { target_label: __address__, replacement: "blackbox:9115" }
+
+  - job_name: host
+    static_configs: [{ targets: ["host:9100"] }]
+    honor_labels: true
