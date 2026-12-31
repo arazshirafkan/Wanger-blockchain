@@ -8,7 +8,7 @@ Date: 2026-12-31, second milestone. Run by the development team on one machine, 
 |---|---|---|
 | Unit and state machine tests | `make test` | pass |
 | Race detector | `make test-race` | pass |
-| Random operations, export and import, determinism | `make test-sim`, 40 blocks of up to 50 operations | pass, 37 of 38 standard seeds; the framework skips seed 7601778, where all validators end up jailed |
+| Random operations, export and import, determinism | `make test-sim`, 40 blocks of up to 50 operations | pass. This page said then that the framework skips seed 7601778. With the code of the release gate all 38 seeds run, none is skipped, and a skip now fails the command |
 | Arbitrary bytes as transactions | `make test-fuzz FUZZTIME=60s` | pass, 10,557 inputs. Short: most random inputs end in the decoder |
 | Arbitrary key files | the same command | pass, 197,007 inputs in 40 s |
 | Damaged and hostile key files | `make test` | pass, 16 files and every changed character of a public key |

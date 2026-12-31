@@ -7,7 +7,7 @@ What a node of this commit enforces. Parts with their own page are linked, not r
 | Consensus | CometBFT v0.40.1: Tendermint consensus, a block is final with signatures of more than 2/3 of the voting power |
 | Application | Cosmos SDK v0.55.2, ABCI in the same process |
 | Token | `uwang`, 6 decimals, no minting ([TOKEN_MODEL.md](../economics/TOKEN_MODEL.md)) |
-| Addresses | Bech32: `wanger`, `wangervaloper`, `wangervalcons`; coin type 118, provisional |
+| Addresses | Bech32: `wanger`, `wangervaloper`, `wangervalcons`; coin type 1 (all test networks) |
 | Transactions, errors | [TRANSACTION_SPEC.md](TRANSACTION_SPEC.md), [life cycle](../architecture/TRANSACTION_LIFECYCLE.md) |
 | Genesis | [GENESIS_SPEC.md](GENESIS_SPEC.md) |
 | Modules of our own | `fees` ([FEE_MODEL.md](../economics/FEE_MODEL.md)), `identity` ([IDENTITY.md](IDENTITY.md)), `assets` ([ASSETS.md](ASSETS.md)) |

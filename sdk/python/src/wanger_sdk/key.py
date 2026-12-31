@@ -6,7 +6,7 @@ from coincurve import PrivateKey
 from mnemonic import Mnemonic
 
 PREFIX = "wanger"
-COIN_TYPE = 118
+COIN_TYPE = 1
 _HARDENED = 2**31
 _words = Mnemonic("english")
 
@@ -38,7 +38,7 @@ class Key:
 
     @classmethod
     def from_mnemonic(cls, words: str, index: int = 0) -> "Key":
-        """Derive account number index: m/44'/118'/0'/0/index."""
+        """Derive account number index: m/44'/1'/0'/0/index."""
         phrase = " ".join(words.lower().split())
         if not _words.check(phrase):
             raise ValueError("the recovery phrase is not valid")

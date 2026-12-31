@@ -19,6 +19,8 @@ var ErrMainnetNotApproved = errors.New("no mainnet profile exists: mainnet param
 type Profile struct {
 	Name    string
 	ChainID string
+	// Public networks have users who do not know each other. Keys that were ever published must not own anything there.
+	Public bool
 
 	// Consensus parameters.
 	MaxBlockBytes int64
@@ -81,7 +83,7 @@ var profiles = map[string]Profile{
 	},
 	// testnet: proposal for a public testnet, with timings like a real network. Not launched.
 	"testnet": {
-		Name: "testnet", ChainID: "wanger-testnet-1",
+		Name: "testnet", ChainID: "wanger-testnet-1", Public: true,
 		MaxBlockBytes: 1 << 20, MaxBlockGas: 40_000_000,
 		UnbondingTime: 21 * 24 * time.Hour, EvidenceBlocks: 1_209_600, MaxValidators: 100, MinCommission: "0.05",
 		SignedBlocksWindow: 10_000, MinSignedPerWindow: "0.5", DowntimeJail: 10 * time.Minute,

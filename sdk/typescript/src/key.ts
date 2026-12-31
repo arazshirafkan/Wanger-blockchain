@@ -7,7 +7,7 @@ import { generateMnemonic, mnemonicToSeedSync, validateMnemonic } from "@scure/b
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 
 export const PREFIX = "wanger";
-export const COIN_TYPE = 118;
+export const COIN_TYPE = 1;
 
 /** 24 new words. Whoever has them has the accounts. */
 export const newMnemonic = (): string => generateMnemonic(wordlist, 256);
@@ -26,7 +26,7 @@ export class Key {
     this.address = bech32.encode(PREFIX, bech32.toWords(ripemd160(sha256(this.publicKey))));
   }
 
-  /** Derives account number index: m/44'/118'/0'/0/index. */
+  /** Derives account number index: m/44'/1'/0'/0/index. */
   static fromMnemonic(words: string, index = 0): Key {
     const phrase = words.trim().toLowerCase().split(/\s+/).join(" ");
     if (!isMnemonic(phrase)) throw new Error("the recovery phrase is not valid");

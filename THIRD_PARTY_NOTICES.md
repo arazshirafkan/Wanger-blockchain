@@ -2,7 +2,7 @@
 
 `chain/app/app.go`, `chain/app/export.go`, `chain/app/sim_test.go` and `chain/cmd/wangerd` are adapted from `simapp` of the
 [Cosmos SDK](https://github.com/cosmos/cosmos-sdk) v0.55.2, Apache License 2.0
-(<https://www.apache.org/licenses/LICENSE-2.0>). Changes: modules removed, own names and parameters, optional features
+([text](docs/third-party-licences/cosmos-sdk-Apache-2.0.txt)). This licence covers what comes from the Cosmos SDK, not the rest of this repository. Changes: modules removed, own names and parameters, optional features
 switched off, additional checks.
 
 `chain/third_party/openpgp` has the import path of `golang.org/x/crypto/openpgp` and passes calls to

@@ -17,7 +17,7 @@ import (
 // The same phrase and address are in the tests of all SDKs.
 const (
 	words   = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-	address = "wanger19rl4cm2hmr8afy4kldpxz3fka4jguq0aw2j7yd"
+	address = "wanger18gk5z3dy7zv9ywe7synlrk58elz4hrneynz6f5"
 )
 
 func TestKeys(t *testing.T) {

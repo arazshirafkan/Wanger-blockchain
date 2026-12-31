@@ -27,7 +27,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: test-reliability test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
+.PHONY: test-power-loss test-reliability test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
 	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
 
@@ -60,9 +60,9 @@ test-race: ## The same tests with the race detector
 	cd chain && go test -race ./...
 
 test-sim: ## Random operations on all modules: invariants, export/import, determinism
-	@# One process for each group: the framework frees no memory before the process ends.
-	cd chain && for group in $(SIM_GROUPS); do go test -tags sims -timeout 30m ./app -run "^$$group$$" \
-		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true || exit 1; done
+	@# One process for each group: the framework frees no memory before the process ends. A skipped seed is a failure.
+	cd chain && set -o pipefail && for group in $(SIM_GROUPS); do go test -v -tags sims -timeout 30m ./app -run "^$$group$$" \
+		-NumBlocks=$(SIM_BLOCKS) -BlockSize=50 -Commit=true 2>&1 | ../scripts/count_tests.py $$([ $$group = TestAppStateDeterminism ] && echo 6 || echo 38) || exit 1; done
 
 test-fuzz: ## Arbitrary bytes as transactions and as key files
 	cd chain && go test ./app -run '^$$' -fuzz FuzzTransactionBytes -fuzztime $(FUZZTIME) -fuzzminimizetime 5x
@@ -75,7 +75,7 @@ test-e2e: build ## Real processes: use, faults, validator lifecycle (3 to 4 minu
 test-distance: build ## Real processes: delay, split network, false peers, wrong clocks (about 3 minutes)
 	cd chain && $(E2E) -run 'TestDistance|TestClockDrift'
 
-test-hosts: build ## deploy/hosts on eight containers with systemd and SSH: set up, break, replace, join (about 2 minutes)
+test-hosts: build ## deploy/hosts on eight containers with systemd and SSH: set up, break, replace, join, upgrade, go back (about 6 minutes)
 	docker build $(DOCKER_BUILD_FLAGS) -f deploy/hosts/Dockerfile.test -t wanger/machine:test deploy/hosts
 	python3 deploy/hosts/test.py
 
@@ -120,6 +120,11 @@ test-load: build ## Measure rates, RPC clients, faults and limits on this comput
 
 test-reliability: build ## Clients pay far above the capacity; every transaction needs a true end (about 6 minutes)
 	cd sdk/go && RELIABILITY=$(or $(RELIABILITY),100,400,800,1600) ../../scripts/with_network.sh go test -count=1 -v -timeout 60m -run TestReliability .
+
+test-power-loss: build ## Cut the power of a validator in a virtual machine under load, as root (needs QEMU; about 8 minutes without KVM)
+	cd sdk/go && go test -c -o ../../build/reliability.test .
+	scripts/with_network.sh sh -c 'RELIABILITY=$(or $(RELIABILITY),20) RELIABILITY_STEP=7m build/reliability.test -test.run TestReliability > build/power-load.log 2>&1 & \
+	  scripts/test_power_loss.py $(or $(CUTS),12); result=$$?; kill $$! 2> /dev/null; exit $$result'
 
 test-soak: build ## A steady load for LOAD_SOAK, by default one hour
 	cd chain && LOAD_SOAK=$(LOAD_SOAK) $(LOADTEST) -timeout 8h -run TestLoadSoak ./tests/e2e

@@ -236,6 +236,11 @@ func (p Profile) Check(cdc codec.JSONCodec, txConfig client.TxEncodingConfig, ba
 	if len(genTxs) == 0 {
 		return report, errors.New("genesis has no validators: collect the genesis transactions first")
 	}
+	if p.Public {
+		if err := checkKnownKeys(doc.AppState); err != nil {
+			return report, err
+		}
+	}
 	return Report{ChainID: doc.ChainID, Accounts: len(bank.Balances), Supply: supply[0], Validators: len(genTxs)}, nil
 }
 

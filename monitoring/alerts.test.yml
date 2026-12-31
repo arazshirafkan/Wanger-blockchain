@@ -69,6 +69,7 @@ tests:
       - { series: 'cometbft_consensus_latest_block_height{node="node1"}', values: "50+1x90" }
       - { series: 'process_start_time_seconds{job="cometbft",node="node0"}', values: "1x10 2x10 3x10 4x50" }
       - { series: 'process_resident_memory_bytes{job="cometbft",node="node0"}', values: "4000000000x90" }
+      - { series: 'cometbft_mempool_rejected_txs{job="cometbft",node="node0"}', values: "0+3x90" }
       - { series: 'process_cpu_seconds_total{job="cometbft",node="node0"}', values: "0+15x90" }
       - { series: 'node_filesystem_avail_bytes{mountpoint="/"}', values: "5x90" }
       - { series: 'node_filesystem_size_bytes{mountpoint="/"}', values: "100x90" }
@@ -81,6 +82,7 @@ tests:
           - { labels: '{alertname="DoubleSigning"}', value: 1 }
           - { labels: '{alertname="ConsensusSlow"}', value: 1 }
           - { labels: '{alertname="MempoolFilling"}', value: 1 }
+          - { labels: '{alertname="TransactionsLost"}', value: 1 }
           - { labels: '{alertname="FewPeers"}', value: 1 }
           - { labels: '{alertname="NodeBehind"}', value: 1 }
           - { labels: '{alertname="NodeRestarted"}', value: 1 }

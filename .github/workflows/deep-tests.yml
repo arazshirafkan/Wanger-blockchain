@@ -1,0 +1,26 @@
+# Longer random tests than a change can wait for. GitHub runs a schedule only from the default branch; until this file is there, run the same
+# commands by hand. It needs no secret and publishes nothing.
+name: Deep tests
+on:
+  schedule: [{ cron: "17 2 * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: chain/go.sum }
+      - run: make test-fuzz FUZZTIME=20m
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with: { go-version: 1.26.12, cache-dependency-path: chain/go.sum }
+      - run: make test-sim SIM_BLOCKS=150 SIM_GROUPS=TestFullAppSimulation

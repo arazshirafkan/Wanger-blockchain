@@ -1,12 +1,12 @@
 #!/bin/sh
 # Build the files of a release from a commit, twice, and compare. Publishes nothing. Usage: scripts/release.sh <commit or tag> [directory]
-# With SIGN_KEY=<ed25519 key in PEM> it also signs the checksums. Everybody can repeat this and compare SHA256SUMS.
+# RELEASE_VERSION names a build that has no tag yet. With SIGN_KEY=<ed25519 key in PEM> it also signs the checksums. Everybody can repeat this and compare SHA256SUMS.
 set -eu
 ref=$1
 out=$(realpath -m "${2:-dist}")
 top=$(git rev-parse --show-toplevel)
 commit=$(git -C "$top" rev-parse --verify "$ref^{commit}")
-version=$(git -C "$top" describe --tags --exact-match "$commit" 2> /dev/null || git -C "$top" rev-parse --short=12 "$commit")
+version=${RELEASE_VERSION:-$(git -C "$top" describe --tags --exact-match "$commit" 2> /dev/null || git -C "$top" rev-parse --short=12 "$commit")}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 [ ! -e "$out" ] || { echo "$out exists already" >&2; exit 1; }

@@ -11,6 +11,7 @@ import (
 	sdkmath "cosmossdk.io/math"
 
 	"github.com/cosmos/cosmos-sdk/client/tx"
+	"github.com/cosmos/cosmos-sdk/crypto/hd"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/ed25519"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
@@ -82,6 +83,42 @@ func TestBuildIsTheSameForEverybody(t *testing.T) {
 	changed := strings.Replace(string(first), `"10000000"`, `"10000001"`, 1)
 	_, err = p.Describe(a, []byte(changed), "v1", "abc")
 	require.Error(t, err, "the supply no longer fits the balances")
+}
+
+// Development keys must not come into a public network, neither as an allocation nor as a validator.
+func TestAPublicNetworkRefusesKnownKeys(t *testing.T) {
+	a, x := newApp(t), newFounder("x")
+	derive := func(phrase string, coin, index uint32) founder {
+		raw, err := hd.Secp256k1.Derive()(phrase, "", hd.CreateHDPath(coin, 0, index).String())
+		require.NoError(t, err)
+		return founder{&secp256k1.PrivKey{Key: raw}, ed25519.GenPrivKeyFromSecret([]byte("k")).PubKey()}
+	}
+	abandon, junk := strings.Repeat("abandon ", 11)+"about", strings.Repeat("test ", 11)+"junk"
+	for name, known := range map[string]founder{
+		"test vector, test network": derive(abandon, 1, 0),
+		"test vector, Cosmos":       derive(abandon, 118, 7),
+		"development tool":          derive(junk, 60, 0),
+		"load test":                 newFounder("load test account 0"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			for network, refused := range map[string]bool{"testnet": true, "local": false} {
+				p, err := networks.Get(network)
+				require.NoError(t, err)
+				list := []networks.Allocation{{x.address(), 10_000_000, "validator"}, {known.address(), 10_000_000, "?"}}
+				for _, gentxs := range [][]json.RawMessage{
+					{x.gentx(t, a, p.ChainID, 5_000_000)},
+					{x.gentx(t, a, p.ChainID, 5_000_000), known.gentx(t, a, p.ChainID, 5_000_000)},
+				} {
+					_, err = p.Build(a, start, list, gentxs)
+					if refused {
+						require.ErrorContains(t, err, "whose key is public")
+					} else {
+						require.NoError(t, err)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestBuildFindsMistakes(t *testing.T) {

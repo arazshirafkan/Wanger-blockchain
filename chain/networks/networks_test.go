@@ -53,6 +53,7 @@ func TestEveryProfileGivesAValidGenesis(t *testing.T) {
 }
 
 func TestMainnetHasNoProfile(t *testing.T) {
+	require.Equal(t, 1, app.CoinType, "a mainnet profile needs its own SLIP-44 number; 1 is for test networks")
 	for _, name := range []string{"mainnet", "production"} {
 		_, err := networks.Get(name)
 		require.ErrorIs(t, err, networks.ErrMainnetNotApproved)

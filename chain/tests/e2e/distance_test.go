@@ -160,11 +160,15 @@ func TestDistance(t *testing.T) {
 		w.delay.Store(int64(150 * time.Millisecond))
 		time.Sleep(time.Second)
 		far := n.secondsPerBlock(n.nodes[0])
-		t.Logf("one block takes %.2f s without delay and %.2f s with 150 ms in each direction", near, far)
+		w.delay.Store(0)
+		time.Sleep(time.Second)
+		again := n.secondsPerBlock(n.nodes[0]) // so that a computer that was busy only in the middle does not pass for a delay
+		w.delay.Store(int64(150 * time.Millisecond))
+		t.Logf("one block takes %.2f s without delay, %.2f s with 150 ms in each direction, and %.2f s without it again", near, far, again)
 		// A block needs a proposal and two rounds of votes, each once over the wire, after the pause of 0.5 s: at least 0.95 s
 		// however fast the computer is. The border leaves 0.05 s for measuring. Without delay a block must stay below it.
 		const border = 0.9
-		require.Less(t, near, border, "the computer is too slow to see the delay")
+		require.Less(t, max(near, again), border, "the computer is too slow to see the delay")
 		require.Greater(t, far, border, "the delay does not work")
 		n.mustTx(n.nodes[0], n.accounts(), "alice", "bank", "send", "alice", n.address(n.accounts(), "bob"), "1uwang")
 		n.requireAgreement(n.nodes...)

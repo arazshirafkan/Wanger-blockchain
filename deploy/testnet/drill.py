@@ -60,6 +60,17 @@ def flood(stop: threading.Event) -> None:
             time.sleep(0.5)
 
 
+def guess_keys() -> None:
+    """Somebody tries API keys, slowly enough to stay below the limit of requests."""
+    for _ in range(130):
+        try:
+            request = urllib.request.Request("http://127.0.0.1:18081/api/v1/usage", headers={"Authorization": "Bearer guess"})
+            urllib.request.urlopen(request, timeout=5).close()
+        except urllib.error.HTTPError:
+            pass
+        time.sleep(0.15)
+
+
 def release() -> None:
     """A validator that was away for half of the window of 50 blocks is jailed. Its operator brings it back after a minute."""
 
@@ -96,12 +107,25 @@ def main() -> None:
         stop.set()
         drill.compose("start", "signer0", "gateway", "val0", "rpc")
     release()
+    drill.wait("the first part ends", 240, absent=SERIOUS)
+    link = "wanger-testnet_p2p"
+    subprocess.run(["docker", "network", "disconnect", link, "wanger-testnet-archive-1"], check=True)
+    try:
+        guess_keys()
+        drill.wait("a node is cut off, and somebody guesses keys", 180, {"FewPeers/archive", "NodeBehind/archive", "KeyGuessing"}, {"NodeDown", "ChainHalted"})
+    finally:
+        subprocess.run(["docker", "network", "connect", "--ip", "172.31.0.17", link, "wanger-testnet-archive-1"], check=True)
+    for _ in range(3):
+        drill.compose("restart", "archive")
+        time.sleep(15)  # Prometheus must see each start
+    drill.wait("a node starts again and again", 90, {"RestartLoop/archive", "NodeRestarted/archive"}, {"ChainHalted"})
     drill.wait("all alerts end after the repair", 240, absent=SERIOUS)
     time.sleep(15)
     lines = subprocess.run([*drill.COMPOSE, "logs", "--no-log-prefix", "pager"], capture_output=True, text=True, check=True).stdout.splitlines()
     messages = [json.loads(json.loads(line)["message"]) for line in lines if line.startswith('{"message"')]
     got = {(a["labels"]["alertname"], a["status"]) for m in messages for a in m["alerts"]}
-    want = {(name, state) for name in ("SignerDown", "SignerIdle", "ServiceDown", "RpcAbuse", "NodeDown", "OwnValidatorSilent") for state in ("firing", "resolved")}
+    want = {(name, state) for name in ("SignerDown", "SignerIdle", "ServiceDown", "RpcAbuse", "NodeDown", "OwnValidatorSilent", "FewPeers", "NodeBehind") for state in ("firing", "resolved")}
+    want |= {("KeyGuessing", "firing"), ("RestartLoop", "firing")}  # they look back 5 and 10 minutes, so their end takes that long
     if missing := want - got:
         sys.exit(f"FAILED: the pager got no message: {sorted(missing)}")
     print("ok: the pager got a message for the beginning and the end of each alert", flush=True)

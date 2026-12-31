@@ -14,7 +14,7 @@ last column says until when that is cheap.
 | 0007 | Fee floor set per node | Replaced by 0014 | |
 | 0008 | Optional SDK features are off | Provisional | any upgrade |
 | 0009 | No mainnet profile in the code | Approved | |
-| 0010 | EVM and bridges not built | Approved | |
+| 0010 | Bridges not built; EVM: see 0020 | Approved | |
 | 0011 | The unmaintained OpenPGP package is replaced by a maintained one | Provisional | any release |
 | 0012 | Own signer program made of CometBFT parts | Provisional | public testnet |
 | 0013 | Prometheus, Alertmanager and Grafana, local only | Provisional | any time |
@@ -24,6 +24,8 @@ last column says until when that is cheap.
 | 0017 | Go code of the messages is generated | Provisional | any time |
 | 0018 | One gateway program with SQLite, nginx in front | Provisional | any time |
 | 0019 | Machines through SSH and systemd, no cluster | Provisional | any time |
+| 0020 | [EVM not built; if wanted, on a separate chain](EVM_DECISION.md) | Provisional | public testnet |
+| 0021 | Atomic commits, ordered journals and a careful repair of the database | Provisional | any release |
 
 ## 0001 Sovereign layer 1
 
@@ -51,8 +53,9 @@ is a software upgrade that everybody can see and must vote on. A test fails if a
 ## 0006 Names
 
 `uwang` with 6 decimals, shown as WANG; addresses start with `wanger`. Both live in `chain/app/params.go`. The BIP-44
-coin type is 118, which all Cosmos chains share, so the same seed phrase gives the same key on other chains. Before a
-public testnet, register an own number (SLIP-44) and change it: later, wallets would no longer find their accounts.
+coin type is 1, which SLIP-44 allocates to "Testnet (all coins)". It was 118 before, the number of the Cosmos Hub: then the same recovery phrase
+gives the same key on a test network and on chains with real money. A mainnet needs a number that is allocated to Wanger; there is none yet
+([OWNER_DECISIONS.md](../governance/OWNER_DECISIONS.md)). A test fails when somebody adds a mainnet profile and keeps the 1.
 
 ## 0007 Fee floor per node (replaced by 0014)
 
@@ -128,3 +131,15 @@ node. Limits against strangers are the work of nginx, which every operator knows
 
 A validator is one process that must never run twice. Clusters that restart programs elsewhere on their own are dangerous for it. So `deploy/hosts` uses plain machines with systemd, set up by a small Python
 program over SSH, without Ansible or other new dependencies.
+
+## 0021 The database after a crash
+
+The application database is goleveldb with iavl v1.2.9, both unchanged. `chain/storage` wraps the database, because three things together could leave a node that never starts again
+or, after a loss of power, a block that counts as complete without all of its data:
+
+1. **One write per store and block.** iavl splits large changes into parts of 100 kB and later takes the first part for the whole. The wrapper reports a size of 0 until 64 MiB, so each store is written at once or not at all.
+2. **Earlier journals first.** When goleveldb begins a new journal it closes the old one without fsync. Before each synced write the wrapper syncs all journals, so the record "block complete" is never older than the block.
+3. **A repair that refuses.** At the start `chain/app/repair.go` removes at most one block, the one after the last complete block, and checks the root of every store against the hash that the block recorded. Whatever a crash cannot explain is an error that names the backup procedure; nothing is changed then.
+
+Cost: a file per journal to sync, about once per block, and memory for the largest change of a store. Not taken: a changed copy of iavl or goleveldb, which we would have to maintain. **At each upgrade** of
+iavl, store/v2, cosmos-db or goleveldb run `go test ./storage ./app -run 'Crash|Power|Repair|Snapshot|Defect'`. `TestTheDefectIsStillInGoleveldb` fails when upstream has fixed the second point: then the wrapper can go.

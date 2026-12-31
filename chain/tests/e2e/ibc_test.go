@@ -29,7 +29,7 @@ func TestIBC(t *testing.T) {
 		file := filepath.Join(n.dir, "chain.json")
 		require.NoError(t, os.WriteFile(file, []byte(fmt.Sprintf(`{"type":"cosmos","value":{"key":"relay","chain-id":%q,"rpc-addr":%q,
 			"account-prefix":"wanger","keyring-backend":"test","gas-adjustment":1.5,"gas-prices":"0.03uwang","min-gas-amount":0,
-			"debug":false,"timeout":"20s","output-format":"json","sign-mode":"direct","coin-type":118}}`, n.id, n.nodes[0].rpc)), 0o600))
+			"debug":false,"timeout":"20s","output-format":"json","sign-mode":"direct","coin-type":1}}`, n.id, n.nodes[0].rpc)), 0o600))
 		r.must("chains", "add", "--file", file, n.id)
 		address := strings.TrimSpace(r.must("keys", "add", n.id, "relay"))
 		address = address[strings.Index(address, `"address":"`)+len(`"address":"`):]

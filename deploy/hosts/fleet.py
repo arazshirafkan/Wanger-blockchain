@@ -5,6 +5,12 @@
     fleet.py <machines.csv> keys                         make keys on each machine; prints public parts only
     fleet.py <machines.csv> configure <genesis.json>     needs "keys"; --peer id@host:port for sentries of other operators, --seed likewise
     fleet.py <machines.csv> start | stop | status
+    fleet.py <machines.csv> upgrade <directory>          one machine after the other; stops and goes back when one does not recover
+    fleet.py <machines.csv> rollback                     back to the programs before the last upgrade, one machine after the other
+    fleet.py <machines.csv> check                        rights of files, clock, disk, and ports that are open and should not be
+
+upgrade and rollback change programs, never data. They are for releases that do not change the rules of the chain. The others need a vote:
+docs/operations/UPGRADE_RUNBOOK.md.
 
 --only name,name limits a command to some machines. Every command can be repeated.
 Private keys are made on the machine that uses them, and this program never reads or copies one. Keys of accounts do not belong on servers:
@@ -20,8 +26,10 @@ import json
 import pathlib
 import re
 import shlex
+import socket
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROLES = ("signer", "validator", "sentry", "seed", "rpc-public", "rpc-private", "archive")
@@ -74,11 +82,34 @@ def read(path: str) -> list[Machine]:
     return machines
 
 
+def programs(m: Machine, directory: str) -> dict[str, bytes]:
+    """The programs of a machine, compared with SHA256SUMS if the directory has one, as every release does."""
+    names = {"signer": ["wanger-signer"], "validator": ["wangerd", "wanger-signer"]}.get(m.role, ["wangerd"])
+    # A release has the programs for two kinds of processors. Its names say which.
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(m.run("uname -m"), "unknown")
+    released = {name: f"{name}-linux-{arch}" for name in names}
+    source = {name: released[name] if (pathlib.Path(directory) / released[name]).exists() else name for name in names}
+    files = {name: (pathlib.Path(directory) / source[name]).read_bytes() for name in names}
+    sums = pathlib.Path(directory) / "SHA256SUMS"
+    if sums.exists():
+        known = {line.split()[-1].lstrip("*").removeprefix("./"): line.split()[0] for line in sums.read_text(encoding="utf-8").splitlines() if line.strip()}
+        for name, data in files.items():
+            if known.get(source[name]) != hashlib.sha256(data).hexdigest():
+                raise RuntimeError(f"{source[name]} does not fit SHA256SUMS")
+    return files
+
+
+def digest(m: Machine, name: str) -> str:
+    return m.run(f"sha256sum /usr/local/bin/{name} 2> /dev/null | cut -c1-64 || true")
+
+
 def install(m: Machine, args) -> str:
     m.run("id wanger > /dev/null 2>&1 || useradd --system --home-dir /var/lib/wanger --shell /usr/sbin/nologin wanger; install -d -o wanger -g wanger -m 700 /var/lib/wanger; install -d /etc/wanger")
-    for binary in {"signer": ["wanger-signer"], "validator": ["wangerd", "wanger-signer"]}.get(m.role, ["wangerd"]):
-        data = (pathlib.Path(args.path) / binary).read_bytes()
-        if m.run(f"sha256sum /usr/local/bin/{binary} 2> /dev/null | cut -c1-64 || true") != hashlib.sha256(data).hexdigest():
+    running = m.run(f"systemctl is-active {m.unit} || true") == "active"
+    for binary, data in programs(m, args.path).items():
+        if digest(m, binary) != hashlib.sha256(data).hexdigest():
+            if running:
+                raise RuntimeError(f"{m.name}: {m.unit} is running with another program. Use upgrade, which changes one machine at a time")
             m.put(data, f"/usr/local/bin/{binary}", "755")
     m.put((HERE / f"{m.unit}.service").read_bytes(), f"/etc/systemd/system/{m.unit}.service")
     if m.role != "signer":
@@ -161,6 +192,88 @@ def status(m: Machine, args) -> str:
     return f"active, height {info['latest_block_height']}{', catching up' if info['catching_up'] else ''}"
 
 
+def height(m: Machine) -> int:
+    """The last block of a node or the last signature of a signer; -1 if it does not run or has old blocks to fetch."""
+    text = status(m, None)
+    found = re.search(r"^active, (?:height|last signature) (\d+)$", text)
+    return int(found.group(1)) if found else -1
+
+
+def recovered(m: Machine, before: int, seconds: int) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if height(m) >= before + 2:
+            return True
+        time.sleep(2)
+    return False
+
+
+def one_by_one(machines: list[Machine], args, change) -> None:
+    """Change programs so that at most one machine is away at a time. Validators come last: the others show first whether it works."""
+    order = sorted(machines, key=lambda m: (m.role == "validator", m.role == "signer"))
+    if away := [m.name for m in order if height(m) < 0]:
+        raise RuntimeError(f"these machines are not well, so nothing was changed: {', '.join(away)}")
+    for m in order:
+        names = change(m)
+        if not names:
+            print(f"{m.name:14} {m.role:12} nothing to do", flush=True)
+            continue
+        before = height(m)
+        m.run(f"systemctl reset-failed {m.unit} || true; systemctl restart {m.unit}")
+        if not recovered(m, before, args.wait):
+            m.run("; ".join(f"mv /usr/local/bin/{n} /usr/local/bin/{n}.failed; mv /usr/local/bin/{n}.previous /usr/local/bin/{n}" for n in names)
+                  + f"; systemctl reset-failed {m.unit} || true; systemctl restart {m.unit}")
+            back = "it works again with the old program" if recovered(m, before, args.wait) else "THE OLD PROGRAM DOES NOT WORK EITHER, look at it now"
+            raise RuntimeError(f"{m.name} did not recover in {args.wait} s, {back}. The machines after it were not touched")
+        print(f"{m.name:14} {m.role:12} changed, height {height(m)}", flush=True)
+
+
+def upgrade(m: Machine, args) -> list[str]:
+    changed = []
+    for name, data in programs(m, args.path).items():
+        if digest(m, name) != hashlib.sha256(data).hexdigest():
+            m.run(f"cp -p /usr/local/bin/{name} /usr/local/bin/{name}.previous")
+            m.put(data, f"/usr/local/bin/{name}", "755")
+            changed.append(name)
+    return changed
+
+
+def rollback(m: Machine, args) -> list[str]:
+    changed = []
+    for name in {"signer": ["wanger-signer"], "validator": ["wangerd", "wanger-signer"]}.get(m.role, ["wangerd"]):
+        if m.run(f"[ -f /usr/local/bin/{name}.previous ] && echo yes || true"):
+            m.run(f"cd /usr/local/bin; mv {name}.previous {name}.next; mv {name} {name}.previous; mv {name}.next {name}")
+            changed.append(name)
+    return changed
+
+
+def is_open(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def check(m: Machine, args) -> str:
+    """Mistakes that a person makes. It looks from the computer where it runs, so do not run it inside the private network."""
+    problems = m.run(rf"""
+        find {m.home} \( -name 'priv_validator_key.json' -o -name 'node_key.json' -o -name '*.key' \) -perm /077 -printf 'others can read %p\n' 2> /dev/null || true
+        [ "$(stat -c %U:%a /var/lib/wanger)" = wanger:700 ] || echo 'the directory /var/lib/wanger is open to others'
+        find /usr/local/bin/wanger* /etc/wanger /etc/systemd/system/wanger*.service ! -user root -printf 'does not belong to root: %p\n' -o -perm /022 -printf 'others can change %p\n' 2> /dev/null || true
+        [ "$(timedatectl show -p NTPSynchronized --value 2> /dev/null)" = yes ] || echo 'the clock is not synchronised'
+        [ "$(df --output=pcent /var/lib/wanger | tr -dc 0-9)" -lt 80 ] || echo 'the disk is more than 80% full'
+        sshd -T 2> /dev/null | grep -qi '^passwordauthentication no' || echo 'SSH accepts passwords'
+    """).splitlines()
+    if m.role == "validator" and args.signers.get(m.name) and m.run(f"runuser -u wanger -- wangerd comet show-validator --home {NODE}") == args.signers[m.name]:
+        problems.append("the key of the signer is also on this machine")
+    if m.public != "-":
+        problems += [f"port {port} is open to everybody" for port in (26657, 26658, 26659, 26660, 1317, 9090, 9470, 6060) if is_open(m.public, port)]
+        if not is_open(m.public, 26656) and m.run(f"systemctl is-active {m.unit} || true") == "active":
+            problems.append("port 26656 is closed: no other node can connect")
+    return "good" if not problems else "\n" + "\n".join(f"    PROBLEM: {p}" for p in problems)
+
+
 def each(machines: list[Machine], work) -> list:
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         return list(pool.map(work, machines))
@@ -174,15 +287,16 @@ def show(machines: list[Machine], results: list) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("machines")
-    parser.add_argument("command", choices=["install", "keys", "configure", "start", "stop", "status"])
+    parser.add_argument("command", choices=["install", "keys", "configure", "start", "stop", "status", "upgrade", "rollback", "check"])
     parser.add_argument("path", nargs="?")
     parser.add_argument("--chain-id", required=True)
     parser.add_argument("--only", default="")
     parser.add_argument("--peer", action="append", default=[])
     parser.add_argument("--seed", action="append", default=[])
     parser.add_argument("--private-network", action="store_true", help="for tests on one site: other nodes may have private addresses")
+    parser.add_argument("--wait", type=int, default=300, help="seconds that a machine has to recover in an upgrade")
     args = parser.parse_args()
-    if (args.command in ("install", "configure")) != bool(args.path):
+    if (args.command in ("install", "configure", "upgrade")) != bool(args.path):
         parser.error(f"{args.command}: wrong number of arguments")
     if not re.fullmatch(r"[a-z0-9-]+", args.chain_id):
         parser.error("the chain id is not valid")
@@ -194,9 +308,18 @@ def main() -> None:
     try:
         if args.command == "configure":
             configure(machines, chosen, args)
+        elif args.command in ("upgrade", "rollback"):
+            work = {"upgrade": upgrade, "rollback": rollback}[args.command]
+            one_by_one(chosen, args, lambda m: work(m, args))
         else:
-            work = {"install": install, "keys": keys, "status": status, "start": switch, "stop": switch}[args.command]
-            show(chosen, each(chosen, lambda m: work(m, args)))
+            args.signers = {}
+            if args.command == "check":
+                args.signers = {m.serves[0]: public(m)["pubkey"] for m in machines if m.role == "signer"}
+            work = {"install": install, "check": check, "keys": keys, "status": status, "start": switch, "stop": switch}[args.command]
+            results = each(chosen, lambda m: work(m, args))
+            show(chosen, results)
+            if args.command == "check" and any("PROBLEM" in r for r in results):
+                sys.exit(1)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         sys.exit(f"FAILED: {error}")
 

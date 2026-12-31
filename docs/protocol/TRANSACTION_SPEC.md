@@ -7,7 +7,7 @@ Standard Cosmos SDK v0.55 transactions, so existing Cosmos tools work after the 
 | Encoding | Protocol Buffers (`cosmos.tx.v1beta1.TxRaw`) |
 | Signature | secp256k1; signing modes direct, direct-aux and Amino JSON |
 | Account address | Bech32 `wanger1...`; validators `wangervaloper1...`, consensus keys `wangervalcons1...` |
-| Key derivation | BIP-39 and BIP-44, coin type 118 (provisional) |
+| Key derivation | BIP-39 and BIP-44, coin type 1, for all test networks |
 | Replay protection | chain id, account number and account sequence are signed |
 | Amounts | whole numbers of `uwang`; 1 WANG = 1,000,000 uwang |
 

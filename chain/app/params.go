@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 
 	clienthelpers "cosmossdk.io/client/v2/helpers"
@@ -28,9 +29,10 @@ const (
 	ConsensusAddressPrefix = AccountAddressPrefix + sdk.PrefixValidator + sdk.PrefixConsensus
 	ConsensusPubKeyPrefix  = ConsensusAddressPrefix + sdk.PrefixPublic
 
-	// CoinType is the BIP-44 coin type. 118 is the shared Cosmos value; a chain of
-	// its own needs a SLIP-44 registration first (docs/architecture, ADR-0006).
-	CoinType = 118
+	// CoinType is the BIP-44 coin type. SLIP-44 allocates 1 to "Testnet (all coins)", so it is right for every Wanger test network and
+	// for nothing else. Money of real value needs a number that is allocated to Wanger alone. There is none yet, and to apply for it is
+	// a decision of the owner (docs/governance/OWNER_DECISIONS.md). TestMainnetHasNoProfile keeps the two apart.
+	CoinType = 1
 )
 
 // DefaultNodeHome is the node directory when --home is not given.
@@ -46,6 +48,11 @@ func init() {
 	// Module default genesis states take their denomination from this variable.
 	sdk.DefaultBondDenom = BaseDenom
 
+	// Without a fixed name the SDK finds these settings by host name, path of the program and process number, and asks for them again for
+	// every address. A renamed file or a new host name would give a running node other settings and with them another state.
+	if err := os.Setenv(sdk.EnvConfigScope, AccountAddressPrefix); err != nil {
+		panic(err)
+	}
 	cfg := sdk.GetConfig()
 	cfg.SetBech32PrefixForAccount(AccountAddressPrefix, AccountPubKeyPrefix)
 	cfg.SetBech32PrefixForValidator(ValidatorAddressPrefix, ValidatorPubKeyPrefix)

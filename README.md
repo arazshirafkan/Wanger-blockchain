@@ -85,5 +85,5 @@ Operations: [Upgrade](docs/operations/UPGRADE_RUNBOOK.md) ·
 [Remote signer](docs/security/REMOTE_SIGNER.md) ·
 [OpenPGP](docs/security/OPENPGP_REMEDIATION.md)
 
-No licence has been chosen yet; until then all rights are reserved, except for the parts in
+The owner has not chosen a licence yet. [What that means](docs/governance/OWNER_DECISIONS.md); parts of others are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

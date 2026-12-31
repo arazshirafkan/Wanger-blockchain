@@ -5,7 +5,7 @@ import { classify, isAddress, Key, lock, newMnemonic, unlock } from "../src/inde
 
 // The same phrase and address are in the tests of all SDKs.
 const words = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-const address = "wanger19rl4cm2hmr8afy4kldpxz3fka4jguq0aw2j7yd";
+const address = "wanger18gk5z3dy7zv9ywe7synlrk58elz4hrneynz6f5";
 
 describe("keys", () => {
   test("derive the same account as the other SDKs", () => expect(Key.fromMnemonic(words).address).toBe(address));
@@ -19,7 +19,7 @@ describe("keys", () => {
   });
   test("addresses", () => {
     expect(isAddress(address)).toBe(true);
-    expect(isAddress(address.replace("w2j7yd", "w2j7yc"))).toBe(false);
+    expect(isAddress(address.replace("nz6f5", "nz6f4"))).toBe(false);
     expect(isAddress("cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4")).toBe(false);
   });
 });

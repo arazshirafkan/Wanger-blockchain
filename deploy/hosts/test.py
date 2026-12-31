@@ -40,6 +40,94 @@ def fleet(args: str) -> str:
     return desk(f"python3 /repo/deploy/hosts/fleet.py /root/machines.csv --chain-id {CHAIN} --private-network {args}")
 
 
+def fleet_fails(args: str, *expected: str) -> None:
+    command = f"python3 /repo/deploy/hosts/fleet.py /root/machines.csv --chain-id {CHAIN} {args}"
+    done = subprocess.run(["docker", "exec", PREFIX + "desk", "sh", "-c", command], capture_output=True, text=True, check=False)
+    text = done.stdout + done.stderr
+    if not done.returncode or any(e not in text for e in expected):
+        sys.exit(f"FAILED: {args} should fail with {expected}, got {done.returncode}: {text}")
+
+
+def program(machine: str, name: str) -> str:
+    return on(machine, f"sha256sum /usr/local/bin/{name} | cut -c1-64")
+
+
+def same_state(height: int) -> None:
+    states = {n: on(n, f"curl -s http://{ADDRESS[n] if n == 'rpc' else '127.0.0.1'}:26657/header?height={height}") for n in running if n != "signer0"}
+    if len(set(states.values())) != 1 or '"app_hash"' not in states["rpc"]:
+        sys.exit(f"FAILED: different states at height {height}")
+    print(f"ok: {len(states)} machines have the same state at height {height}")
+
+
+def names() -> None:
+    """A new host name and a renamed program must not change what a running node computes. Both once did."""
+    before = on("val1", "systemctl show -p MainPID --value wangerd")
+    on("val1", "hostname another-name; mv /usr/local/bin/wangerd /usr/local/bin/renamed; cp -p /usr/local/bin/renamed /usr/local/bin/wangerd")
+    top = max(heights().values())
+    until("a node goes on after its host and its program got new names", 60, lambda: everybody(top + 4))
+    on("val1", "hostname val1")
+    if before != on("val1", "systemctl show -p MainPID --value wangerd"):
+        sys.exit("FAILED: the node was restarted, so this proves nothing")
+    same_state(top + 3)
+
+
+def upgrades() -> None:
+    """New programs one machine after the other, a bad program, and back again."""
+    old = program("val1", "wangerd")
+    # The same program with some bytes more behind it is another file that works. The bad one ends at once.
+    desk("""mkdir /root/new /root/bad; for p in wangerd wanger-signer; do cp /repo/build/$p /root/new/$p; echo more >> /root/new/$p; done
+        printf '#!/bin/sh\\nexit 1\\n' > /root/bad/wangerd; cp /root/bad/wangerd /root/bad/wanger-signer; chmod 755 /root/new/* /root/bad/*""")
+    fleet_fails("install /root/new", "is running with another program")
+    fleet("upgrade /root/new")
+    new = {program(n, "wangerd") for n in running if n != "signer0"}
+    if len(new) != 1 or old in new:
+        sys.exit(f"FAILED: not every machine has the new program: {new}")
+    print("ok: new programs on every machine, one after the other, and each made blocks again before the next")
+    fleet_fails("upgrade /root/bad --wait 25", "did not recover in 25 s, it works again with the old program", "were not touched")
+    if {program(n, "wangerd") for n in running if n != "signer0"} != new:
+        sys.exit("FAILED: the bad program is still on a machine")
+    print("ok: a program that does not start stops the upgrade at the first machine, which goes back by itself")
+    desk("cd /root/new; sha256sum wangerd wanger-signer > SHA256SUMS; echo changed >> wangerd")
+    fleet_fails("upgrade /root/new", "does not fit SHA256SUMS")
+    on("val2", "systemctl stop wangerd")
+    fleet_fails("rollback", "not well, so nothing was changed: val2")
+    on("val2", "systemctl start wangerd")
+    until("val2 is back", 90, lambda: everybody(max(heights().values()) - 2))
+    fleet("rollback")
+    if {program(n, "wangerd") for n in running if n != "signer0"} != {old}:
+        sys.exit("FAILED: rollback did not bring the old program back")
+    print("ok: changed files are refused, nothing begins while a machine is not well, and rollback works")
+    until("everybody goes on after that", 60, lambda t=max(heights().values()): everybody(t + 3))
+    same_state(min(heights().values()) - 1)
+
+
+def mistakes() -> None:
+    """The check must find mistakes that this test makes, and must end when they are gone."""
+    on("signer0", "chmod 644 /var/lib/wanger/signer/priv_validator_key.json 2> /dev/null || chmod 644 $(find /var/lib/wanger/signer -name '*key.json' | head -1)")
+    on("val1", "chmod 777 /usr/local/bin/wangerd")
+    fleet_fails("check", "others can read /var/lib/wanger/signer", "others can change /usr/local/bin/wangerd", "SSH accepts passwords", "port 26660 is open to everybody")
+    on("signer0", "chmod 600 $(find /var/lib/wanger/signer -name '*key.json')")
+    on("val1", "chmod 755 /usr/local/bin/wangerd")
+    for name in running:
+        on(name, "echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/keys.conf; systemctl reload ssh")
+    done = desk(f"python3 /repo/deploy/hosts/fleet.py /root/machines.csv --chain-id {CHAIN} check --only signer0,val1 || true")
+    left = {line.strip() for line in done.splitlines() if "PROBLEM" in line}
+    if left - {"PROBLEM: the clock is not synchronised", "PROBLEM: the disk is more than 80% full"}:
+        sys.exit(f"FAILED: the check still finds {left}")
+    print("ok: the check finds open keys, programs that others can change, passwords in SSH and open ports")
+
+
+def acceptance() -> None:
+    """The acceptance test for real machines, shortened. It must say itself that these are containers."""
+    done = desk(f"cd /repo/deploy/hosts && PYTHONDONTWRITEBYTECODE=1 python3 acceptance.py /root/machines.csv --chain-id {CHAIN} --hours 0.03 --output /root/report.json || true")
+    report = json.loads(desk("cat /root/report.json"))
+    bad = [s["name"] for s in report["steps"] if s["result"] != "pass"]
+    # Containers have the clock of this computer and no service that says it is synchronised.
+    if report["level"] != "containers" or set(bad) - {"all clocks are synchronised"}:
+        sys.exit(f"FAILED: level {report['level']}, {bad}\n{done}")
+    print("ok: the acceptance test runs, and names the level: containers")
+
+
 def heights() -> dict:
     out = {}
     for line in fleet("status").splitlines():
@@ -100,6 +188,8 @@ def main() -> None:
     boot(["desk", *MACHINES])
     desk("mkdir -p -m 700 /root/.ssh; ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519")
     machines_csv(MACHINES)
+    for name in MACHINES:
+        until(f"{name} has an SSH server", 60, lambda n=name: on(n, "systemctl is-active -q ssh && echo y", check=False))
     refused = subprocess.run(["docker", "exec", PREFIX + "desk", "python3", "/repo/deploy/hosts/fleet.py", "/root/machines.csv", "--chain-id", CHAIN, "status"], capture_output=True, text=True)
     if refused.returncode == 0 or "Host key verification failed" not in refused.stderr:
         sys.exit(f"FAILED: an unknown machine is not refused: {refused.stderr}")
@@ -152,16 +242,17 @@ def main() -> None:
     fleet("start --only rpc")
     until("a new machine joins and has all blocks", 90, lambda: everybody(max(heights().values()) - 2) and "rpc" in heights())
     h = max(heights().values()) - 5
-    states = {n: on(n, f"curl -s http://{ADDRESS[n] if n == 'rpc' else '127.0.0.1'}:26657/header?height={h}") for n in running if n != "signer0"}
-    if len(set(states.values())) != 1 or '"app_hash"' not in states["rpc"]:
-        sys.exit(f"FAILED: different states at height {h}")
-    print(f"ok: {len(states)} machines have the same state at height {h}")
+    same_state(h)
     before = fleet("configure /root/genesis.json") and fleet("install /repo/build")
     if "FAILED" in before:
         sys.exit(before)
     fleet("stop")
     fleet("start")
     until("repeating every command and restarting everything does no harm", 90, lambda: everybody(h + 8))
+    names()
+    upgrades()
+    mistakes()
+    acceptance()
 
 
 if __name__ == "__main__":

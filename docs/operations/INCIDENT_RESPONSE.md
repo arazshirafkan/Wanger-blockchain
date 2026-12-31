@@ -99,12 +99,13 @@ shrinks, wait. If not, check peers and resources, then restart.
 
 ## Blocks are slow
 
-*Alerts: ConsensusSlow, MempoolFilling.* Compare the load with [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md). Is one validator
+*Alerts: ConsensusSlow, MempoolFilling, TransactionsLost.* Compare the load with [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md). Is one validator
 missing? Every block that it should propose costs an extra round. With too much load, raise the `minimum-gas-prices` of
 the nodes: that works without a vote, but only for nodes that do it.
 
-Near a full mempool CometBFT drops transactions that it has already accepted. Tell users to check for the transaction in a
-block and to send it again if it is missing. That is safe.
+Near a full mempool CometBFT drops transactions that it has already accepted; TransactionsLost counts them together with those that it
+refused openly. The SDKs, the wallet and the gateway notice it and send the same bytes again. Tell users of other programs to look for
+the transaction in a block, and never to sign the payment a second time before the first one has expired.
 
 ## Resources run out
 

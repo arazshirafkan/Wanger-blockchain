@@ -25,7 +25,7 @@ func NewMnemonic() (string, error) {
 	return bip39.NewMnemonic(entropy)
 }
 
-// KeyFromMnemonic derives account number index: m/44'/118'/0'/0/index.
+// KeyFromMnemonic derives account number index: m/44'/1'/0'/0/index.
 func KeyFromMnemonic(mnemonic string, index uint32) (Key, error) {
 	if !bip39.IsMnemonicValid(mnemonic) {
 		return Key{}, errors.New("the recovery phrase is not valid")

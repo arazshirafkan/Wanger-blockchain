@@ -43,6 +43,11 @@ groups:
         for: 30s
         labels: { severity: warning }
         annotations: { summary: "{{ $value }} of 5000 places in the mempool are taken", runbook: "#blocks-are-slow" }
+      # A node that is full refuses transactions, and it also loses some that it had just accepted (U1 in docs/security/UPSTREAM_REPORTS.md).
+      - alert: TransactionsLost
+        expr: sum by (node) (increase(cometbft_mempool_rejected_txs[5m])) > 50
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} did not keep {{ $value | humanize }} transactions in 5 minutes", runbook: "#blocks-are-slow" }
 
   - name: node
     rules:

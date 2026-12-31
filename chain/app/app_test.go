@@ -22,8 +22,11 @@ import (
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
+	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/arazshirafkan/Wanger-blockchain/chain/app"
+	assetstypes "github.com/arazshirafkan/Wanger-blockchain/chain/x/assets/types"
 )
 
 func requireCode(t *testing.T, want error, res *abci.ExecTxResult) {
@@ -297,20 +300,35 @@ func TestParallelExecutorIsRefused(t *testing.T) {
 // execution. Neither may panic, accept the bytes or change balances.
 func FuzzTransactionBytes(f *testing.F) {
 	c := newChain(f)
-	valid := c.tx(0, nil, c.send(0, 1, 1_000))
+	valid := map[string]bool{}
+	for _, msg := range []sdk.Msg{
+		c.send(0, 1, 1_000),
+		&banktypes.MsgMultiSend{Inputs: []banktypes.Input{{Address: c.addr(0).String(), Coins: wang(5)}}, Outputs: []banktypes.Output{{Address: c.addr(1).String(), Coins: wang(5)}}},
+		&stakingtypes.MsgDelegate{DelegatorAddress: c.addr(0).String(), ValidatorAddress: sdk.ValAddress(c.addr(0)).String(), Amount: wang(5)[0]},
+		&govv1.MsgVote{ProposalId: 1, Voter: c.addr(0).String(), Option: govv1.OptionYes},
+		&assetstypes.MsgCreateCollection{Issuer: c.addr(0).String(), Id: "abc"},
+	} {
+		raw := c.tx(0, nil, msg)
+		valid[string(raw)] = true
+		f.Add(append(raw[:len(raw)-1:len(raw)-1], raw[len(raw)-1]^1)) // a wrong signature
+		f.Add(raw[:len(raw)-1])
+	}
 	f.Add([]byte{})
-	f.Add(valid[:len(valid)-1])
 	seed, _ := hex.DecodeString("0a00120012000a")
 	f.Add(seed)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		c.t = t
-		if string(data) == string(valid) {
+		if valid[string(data)] {
 			t.Skip()
 		}
-		before := [3]int64{c.balance(0), c.balance(1), c.balance(2)}
 		if res, err := c.app.CheckTx(&abci.RequestCheckTx{Tx: data, Type: abci.CheckTxType_New}); err == nil {
 			require.NotZero(t, res.Code)
 		}
+		// A block costs a hundred times more than the check. What cannot be decoded takes the same way in every block, so a few are enough.
+		if _, err := c.app.TxConfig().TxDecoder()(data); err != nil && len(data)%64 != 0 {
+			return
+		}
+		before := [3]int64{c.balance(0), c.balance(1), c.balance(2)}
 		require.NotZero(t, c.block(data)[0].Code)
 		require.Equal(t, before, [3]int64{c.balance(0), c.balance(1), c.balance(2)})
 	})
