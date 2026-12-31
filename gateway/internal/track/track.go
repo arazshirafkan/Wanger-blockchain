@@ -18,6 +18,7 @@ import (
 const (
 	maxLifetime = 10_000 // blocks
 	maxOpen     = 10_000 // transactions
+	batch       = 100
 	keep        = 7 * 24 * time.Hour
 )
 
@@ -95,7 +96,7 @@ func (t *Tracker) send(ctx context.Context, sub store.Submission) error {
 func (t *Tracker) Run(ctx context.Context) {
 	lastClean := time.Time{}
 	for ctx.Err() == nil {
-		due, err := t.Store.DueSubmissions(ctx, 100)
+		due, err := t.Store.DueSubmissions(ctx, batch)
 		for _, sub := range due {
 			err = errors.Join(err, t.check(ctx, sub))
 		}
@@ -106,6 +107,9 @@ func (t *Tracker) Run(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			t.Log.Warn("cannot follow transactions", "error", err)
 		}
+		if err == nil && len(due) == batch {
+			continue // there are more
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -114,16 +118,23 @@ func (t *Tracker) Run(ctx context.Context) {
 	}
 }
 
+// closeIfDone writes the end of a transaction that a block has executed.
+func (t *Tracker) closeIfDone(ctx context.Context, hash string) (bool, error) {
+	found, err := t.Store.Tx(ctx, hash)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false, nil
+	case err != nil || !found.Done():
+		return false, err
+	case found.Code == 0:
+		return true, t.Store.CloseSubmission(ctx, hash, "committed", "", "")
+	}
+	return true, t.Store.CloseSubmission(ctx, hash, "failed", "failed", found.Log)
+}
+
 func (t *Tracker) check(ctx context.Context, sub store.Submission) error {
 	height := t.Height() // before looking into the index
-	found, err := t.Store.Tx(ctx, sub.Hash)
-	if err == nil {
-		if found.Code != 0 {
-			return t.Store.CloseSubmission(ctx, sub.Hash, "failed", "failed", found.Log)
-		}
-		return t.Store.CloseSubmission(ctx, sub.Hash, "committed", "", "")
-	}
-	if !errors.Is(err, store.ErrNotFound) {
+	if closed, err := t.closeIfDone(ctx, sub.Hash); closed || err != nil {
 		return err
 	}
 	if height > sub.TimeoutHeight {
@@ -131,20 +142,22 @@ func (t *Tracker) check(ctx context.Context, sub store.Submission) error {
 	}
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, sequence, err := t.Client.Account(short, sub.Sender)
+	_, sequence, seenAt, err := t.Client.AccountAt(short, sub.Sender)
 	head, _, headErr := t.Client.Height(short) // after the sequence: all blocks that changed it are up to here
 	if err = errors.Join(headErr, err); err != nil {
 		return errors.Join(err, t.Store.PostponeSubmission(ctx, sub.Hash, 5*time.Second, false))
 	}
 	if sequence > sub.Sequence {
 		// Something used the sequence. It was another transaction only if the index has all these blocks and not this one.
-		if t.Height() >= head {
-			if _, err := t.Store.Tx(ctx, sub.Hash); errors.Is(err, store.ErrNotFound) {
-				return t.Store.CloseSubmission(ctx, sub.Hash, "replaced", "replaced", "another transaction used its sequence")
+		if t.Height() >= max(head, seenAt) {
+			if closed, err := t.closeIfDone(ctx, sub.Hash); closed || err != nil {
+				return err
 			}
+			return t.Store.CloseSubmission(ctx, sub.Hash, "replaced", "replaced", "another transaction used its sequence")
 		}
 		return t.Store.PostponeSubmission(ctx, sub.Hash, time.Second, false)
 	}
+	// It is in no block, or in one that refused it before it cost anything: its sequence is free, so it can still be executed.
 	sub.Attempts++
 	if err := t.send(ctx, sub); err != nil {
 		return err

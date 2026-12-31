@@ -63,7 +63,7 @@ export const pending = {
     const x = JSON.parse(text) as Record<string, string>;
     return {
       bytes: Uint8Array.from(atob(x["bytes"]!), (c) => c.charCodeAt(0)), hash: x["hash"]!, sender: x["sender"]!, sequence: BigInt(x["sequence"]!),
-      timeoutHeight: BigInt(x["timeoutHeight"]!), fee: BigInt(x["fee"]!), gasLimit: BigInt(x["gasLimit"]!),
+      timeoutHeight: BigInt(x["timeoutHeight"]!), signedHeight: BigInt(x["signedHeight"] ?? 0), fee: BigInt(x["fee"]!), gasLimit: BigInt(x["gasLimit"]!),
     };
   },
   set(chainId: string, tx: SignedTx): void {

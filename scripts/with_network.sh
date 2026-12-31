@@ -23,7 +23,7 @@ for i in 0 1 2 3; do
   "$WANGERD" start --home "$dir/node$i" > "$dir/node$i.log" 2>&1 &
   pids="$pids $!"
 done
-export WANGERD
+export WANGERD WANGER_METRICS_PORT=$((BASE_PORT + 400))
 export WANGER_CHAIN_ID=wanger-$NETWORK-1 WANGER_DIR=$dir WANGER_HOME=$dir/accounts
 export WANGER_RPC=http://127.0.0.1:$BASE_PORT WANGER_GRPC=127.0.0.1:$((BASE_PORT + 200)) WANGER_REST=http://127.0.0.1:$((BASE_PORT + 300))
 tries=0

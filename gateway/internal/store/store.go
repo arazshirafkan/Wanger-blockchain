@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // the driver, without cgo
@@ -52,6 +53,16 @@ var migrations = []string{
 		key_id INTEGER NOT NULL REFERENCES api_keys (id), day TEXT NOT NULL, requests INTEGER NOT NULL, errors INTEGER NOT NULL,
 		PRIMARY KEY (key_id, day)
 	) STRICT, WITHOUT ROWID;`,
+	// The same transaction can be in the chain more than once: at most one of them did something.
+	`CREATE TABLE txs_new (
+		height INTEGER NOT NULL, idx INTEGER NOT NULL, hash TEXT NOT NULL, code INTEGER NOT NULL, codespace TEXT NOT NULL,
+		log TEXT NOT NULL, gas_wanted INTEGER NOT NULL, gas_used INTEGER NOT NULL, fee TEXT NOT NULL, memo TEXT NOT NULL,
+		types TEXT NOT NULL, messages TEXT NOT NULL, events TEXT NOT NULL, PRIMARY KEY (height, idx)
+	) STRICT;
+	INSERT INTO txs_new SELECT height, idx, hash, code, codespace, log, gas_wanted, gas_used, fee, memo, types, messages, events FROM txs;
+	DROP TABLE txs;
+	ALTER TABLE txs_new RENAME TO txs;
+	CREATE INDEX txs_hash ON txs (hash);`,
 }
 
 // Store is safe for concurrent use.
@@ -160,6 +171,13 @@ type Tx struct {
 	Accounts  []string `json:"-"`
 }
 
+// Done tells whether the transaction used its sequence and paid its fee. A block can also have one that was refused before that, for
+// example because the one before it was lost. That one did nothing, and a later block can still execute the same bytes. It needs the
+// events, so only Store.Tx gives a transaction that can answer.
+func (t Tx) Done() bool {
+	return t.Code == 0 || strings.Contains(string(t.Events), `"acc_seq"`)
+}
+
 // RawJSON is content that is JSON already.
 type RawJSON string
 
@@ -263,13 +281,13 @@ func scanTx(row interface{ Scan(...any) error }) (t Tx, err error) {
 	return t, notFound(err)
 }
 
-// Tx returns a transaction with its events.
+// Tx returns a transaction with its events. If the chain has it more than once, this is the one that was executed, or the newest.
 func (s *Store) Tx(ctx context.Context, hash string) (Tx, error) {
-	t, err := scanTx(s.db.QueryRowContext(ctx, "SELECT "+txColumns+txFrom+" WHERE t.hash = ?", hash))
+	t, err := scanTx(s.db.QueryRowContext(ctx, "SELECT "+txColumns+txFrom+" WHERE t.hash = ? ORDER BY t.code <> 0, t.height DESC, t.idx DESC LIMIT 1", hash))
 	if err != nil {
 		return t, err
 	}
-	return t, s.db.QueryRowContext(ctx, "SELECT events FROM txs WHERE hash = ?", hash).Scan(&t.Events)
+	return t, s.db.QueryRowContext(ctx, "SELECT events FROM txs WHERE height = ? AND idx = ?", t.Height, t.Index).Scan(&t.Events)
 }
 
 // Position is the place of a transaction in the chain. Lists continue below it.

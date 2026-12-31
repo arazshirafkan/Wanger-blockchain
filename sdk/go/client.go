@@ -13,13 +13,17 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	sdkmath "cosmossdk.io/math"
@@ -29,6 +33,7 @@ import (
 	clienttx "github.com/cosmos/cosmos-sdk/client/tx"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	grpctypes "github.com/cosmos/cosmos-sdk/types/grpc"
 	"github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
@@ -121,14 +126,30 @@ func (c *Client) Balance(ctx context.Context, address string) (sdkmath.Int, erro
 
 // Account returns number and sequence. An address that never received anything has no account.
 func (c *Client) Account(ctx context.Context, address string) (number, sequence uint64, err error) {
-	res, err := authtypes.NewQueryClient(c.conn).AccountInfo(ctx, &authtypes.QueryAccountInfoRequest{Address: address})
+	number, sequence, _, err = c.AccountAt(ctx, address)
+	return number, sequence, err
+}
+
+// heightOf is the height of the node when it gave an answer, or 0 if the answer does not say.
+func heightOf(header metadata.MD) int64 {
+	if values := header.Get(grpctypes.GRPCBlockHeightHeader); len(values) == 1 {
+		height, _ := strconv.ParseInt(values[0], 10, 64)
+		return height
+	}
+	return 0
+}
+
+// AccountAt is Account with the height at which the node answered, or 0 if the answer does not say.
+func (c *Client) AccountAt(ctx context.Context, address string) (number, sequence uint64, height int64, err error) {
+	var header metadata.MD
+	res, err := authtypes.NewQueryClient(c.conn).AccountInfo(ctx, &authtypes.QueryAccountInfoRequest{Address: address}, grpc.Header(&header))
 	if status.Code(err) == codes.NotFound {
-		return 0, 0, &Error{Code: InsufficientFunds, Message: "the account does not exist yet: send tokens to it first", cause: err}
+		return 0, 0, 0, &Error{Code: InsufficientFunds, Message: "the account does not exist yet: send tokens to it first", cause: err}
 	}
 	if err != nil {
-		return 0, 0, unavailable(err)
+		return 0, 0, 0, unavailable(err)
 	}
-	return res.Info.AccountNumber, res.Info.Sequence, nil
+	return res.Info.AccountNumber, res.Info.Sequence, heightOf(header), nil
 }
 
 // MinGasPrice returns the fee floor of the chain in uwang per unit of gas.
@@ -164,6 +185,7 @@ type Signed struct {
 	Sender        string
 	Sequence      uint64
 	TimeoutHeight uint64
+	SignedHeight  uint64 // the chain was here when it was signed: no earlier block can have it
 	Fee           int64
 	GasLimit      uint64
 }
@@ -176,10 +198,16 @@ func Hash(txBytes []byte) string {
 
 // Sign builds and signs a transaction but does not send it.
 func (c *Client) Sign(ctx context.Context, key Key, msgs []sdk.Msg, o Options) (*Signed, error) {
+	return c.signAhead(ctx, key, msgs, o, 0)
+}
+
+// signAhead leaves room for transactions that come first.
+func (c *Client) signAhead(ctx context.Context, key Key, msgs []sdk.Msg, o Options, before uint64) (*Signed, error) {
 	number, sequence, err := c.Account(ctx, key.Address())
 	if err != nil {
 		return nil, err
 	}
+	sequence += before
 	height, _, err := c.Height(ctx)
 	if err != nil {
 		return nil, err
@@ -249,7 +277,7 @@ func (c *Client) Sign(ctx context.Context, key Key, msgs []sdk.Msg, o Options) (
 	}
 	return &Signed{
 		Bytes: raw, Hash: Hash(raw), Sender: key.Address(), Sequence: sequence,
-		TimeoutHeight: uint64(height) + o.Lifetime, Fee: o.Fee, GasLimit: o.GasLimit,
+		TimeoutHeight: uint64(height) + o.Lifetime, SignedHeight: uint64(height), Fee: o.Fee, GasLimit: o.GasLimit,
 	}, nil
 }
 
@@ -292,49 +320,84 @@ func (c *Client) Submit(ctx context.Context, s *Signed) error {
 
 // Lookup returns the result of a transaction, or nil if the node knows no block with it.
 func (c *Client) Lookup(ctx context.Context, hash string) (*Result, error) {
-	res, err := c.service.GetTx(ctx, &tx.GetTxRequest{Hash: hash})
+	result, _, err := c.lookupAt(ctx, hash)
+	return result, err
+}
+
+// charged tells whether a transaction used its sequence and paid its fee. A block can also have one that was refused before that,
+// for example because the one before it was lost. That one did nothing, and a later block can still execute the same bytes.
+func charged(events []abci.Event) bool {
+	return slices.ContainsFunc(events, func(e abci.Event) bool {
+		return e.Type == sdk.EventTypeTx && slices.ContainsFunc(e.Attributes, func(a abci.EventAttribute) bool {
+			return a.Key == sdk.AttributeKeyAccountSequence
+		})
+	})
+}
+
+func (c *Client) lookupAt(ctx context.Context, hash string) (*Result, int64, error) {
+	var header metadata.MD
+	res, err := c.service.GetTx(ctx, &tx.GetTxRequest{Hash: hash}, grpc.Header(&header))
 	if status.Code(err) == codes.NotFound {
-		return nil, nil
+		return nil, heightOf(header), nil
 	}
 	if err != nil {
-		return nil, unavailable(err)
+		return nil, 0, unavailable(err)
 	}
 	r := res.TxResponse
+	if r.Code != 0 && !charged(r.Events) {
+		return nil, heightOf(header), nil
+	}
 	result := &Result{Hash: r.TxHash, Height: r.Height, GasUsed: r.GasUsed, Log: r.RawLog, Events: sdk.StringifyEvents(r.Events)}
 	if r.Code != 0 {
-		return result, &Error{Code: Failed, Message: r.RawLog, Hash: r.TxHash}
+		return result, heightOf(header), &Error{Code: Failed, Message: r.RawLog, Hash: r.TxHash}
 	}
-	return result, nil
+	return result, heightOf(header), nil
 }
+
+// indexLag is how far a node must be ahead of a block before "not found" means that the block does not have a transaction: a node
+// indexes a block while it already works on the next one.
+const indexLag = 2
 
 // Wait follows a submitted transaction to its end and sends the same bytes again while it is in no block.
 // It gives up when ctx ends, with the code Uncertain.
+//
+// Expired and Replaced allow the caller to pay again, so they need proof: the node that does not find the transaction must have
+// all blocks since it was signed and be past every block that could have it.
 func (c *Client) Wait(ctx context.Context, s *Signed) (*Result, error) {
-	const poll = 500 * time.Millisecond
-	again, pause := time.Now().Add(5*time.Second), 5*time.Second
-	gone := 0
-	timer := time.NewTicker(poll)
-	defer timer.Stop()
+	// Each round is one small question. When a network is overloaded, thousands wait at once, and they must not make it worse.
+	const slowest = 5 * time.Second
+	poll, pause := 500*time.Millisecond, 2*time.Second
+	next := time.Now().Add(pause) // look at the account and send again
+	var usedAt int64              // the node had the sequence in use at this height
 	for {
-		height, _, heightErr := c.Height(ctx)
-		result, err := c.Lookup(ctx, s.Hash)
+		result, at, err := c.lookupAt(ctx, s.Hash)
 		if result != nil {
 			return result, err
 		}
-		if err == nil && heightErr == nil {
-			// The height was read before the lookup. One block more, because a node writes its index after the block.
-			if _, sequence, err := c.Account(ctx, s.Sender); err == nil && sequence > s.Sequence {
-				if gone++; gone > 2 { // its own block may not be in the index yet
-					return nil, &Error{Code: Replaced, Message: "another transaction used its sequence", Hash: s.Hash}
+		if err == nil && at == 0 { // the node does not say its height: ask, and look once more, because it may have a new block now
+			if at, _, err = c.Height(ctx); err == nil {
+				if result, _, err = c.lookupAt(ctx, s.Hash); result != nil {
+					return result, err
 				}
 			}
-			if s.TimeoutHeight > 0 && uint64(height) > s.TimeoutHeight+1 {
-				return nil, &Error{Code: Expired, Message: fmt.Sprintf("in no block up to height %d", s.TimeoutHeight), Hash: s.Hash}
+		}
+		if err == nil {
+			if end := c.end(ctx, s, at, usedAt); end != nil {
+				return nil, end
 			}
-			if time.Now().After(again) {
-				_ = c.Submit(ctx, s) // the block decides, not this answer
-				pause = min(2*pause, time.Minute)
-				again = time.Now().Add(pause)
+			if usedAt == 0 && time.Now().After(next) {
+				_, sequence, height, err := c.AccountAt(ctx, s.Sender)
+				switch {
+				case err != nil: // the next round asks again
+				case sequence > s.Sequence:
+					usedAt = max(height, at)
+				default:
+					if s.TimeoutHeight == 0 || uint64(at) < s.TimeoutHeight {
+						_ = c.Submit(ctx, s) // the block decides, not this answer
+					}
+					pause = min(2*pause, time.Minute)
+					next = time.Now().Add(pause)
+				}
 			}
 		}
 		select {
@@ -342,9 +405,29 @@ func (c *Client) Wait(ctx context.Context, s *Signed) (*Result, error) {
 			return nil, &Error{
 				Code: Uncertain, Message: fmt.Sprintf("it can still be committed until height %d", s.TimeoutHeight), Hash: s.Hash, cause: ctx.Err(),
 			}
-		case <-timer.C:
+		case <-time.After(poll):
+			poll = min(poll*5/4, slowest)
 		}
 	}
+}
+
+// end returns an error when the transaction, which a node at this height does not have, can never be committed.
+func (c *Client) end(ctx context.Context, s *Signed, at, usedAt int64) error {
+	var end *Error
+	switch {
+	case usedAt > 0 && at >= usedAt+indexLag:
+		end = &Error{Code: Replaced, Message: "another transaction used its sequence", Hash: s.Hash}
+	case s.TimeoutHeight > 0 && at >= int64(s.TimeoutHeight)+indexLag:
+		end = &Error{Code: Expired, Message: fmt.Sprintf("in no block up to height %d", s.TimeoutHeight), Hash: s.Hash}
+	}
+	if end == nil {
+		return nil
+	}
+	// A node that began with a snapshot does not know the blocks before it.
+	if _, err := c.nodes.GetBlockByHeight(ctx, &cmtservice.GetBlockByHeightRequest{Height: int64(max(s.SignedHeight, 1))}); err != nil {
+		return nil //nolint:nilerr // no proof: it stays uncertain
+	}
+	return end
 }
 
 // Send signs, submits and waits. After an error with the code Uncertain, call Wait or Lookup with the hash; do not send again.

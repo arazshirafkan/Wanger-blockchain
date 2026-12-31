@@ -226,6 +226,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 				if o == origin {
 					h.Set("Access-Control-Allow-Origin", origin)
 					h.Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key")
+					h.Set("Access-Control-Expose-Headers", "x-cosmos-block-height, grpc-metadata-x-cosmos-block-height")
 				}
 			}
 			if r.Method == http.MethodOptions {

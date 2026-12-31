@@ -27,7 +27,7 @@ LOADTEST := WANGERD=$(CURDIR)/build/wangerd go test -tags "e2e load" -count=1 -v
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
-.PHONY: test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
+.PHONY: test-reliability test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
 	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
 
@@ -117,6 +117,9 @@ test-web: build ## Explorer and wallet in a browser against a real network (need
 
 test-load: build ## Measure rates, RPC clients, faults and limits on this computer (about 15 minutes)
 	cd chain && $(LOADTEST) -timeout 60m -run '$(LOAD)' ./tests/e2e
+
+test-reliability: build ## Clients pay far above the capacity; every transaction needs a true end (about 6 minutes)
+	cd sdk/go && RELIABILITY=$(or $(RELIABILITY),100,400,800,1600) ../../scripts/with_network.sh go test -count=1 -v -timeout 60m -run TestReliability .
 
 test-soak: build ## A steady load for LOAD_SOAK, by default one hour
 	cd chain && LOAD_SOAK=$(LOAD_SOAK) $(LOADTEST) -timeout 8h -run TestLoadSoak ./tests/e2e

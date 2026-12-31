@@ -41,6 +41,8 @@ export interface PreparedTx {
   accountNumber: bigint;
   sequence: bigint;
   timeoutHeight: bigint;
+  /** The chain was here when it was made: no earlier block can have it. */
+  signedHeight: bigint;
   fee: bigint;
   gasLimit: bigint;
 }
@@ -52,6 +54,8 @@ export interface SignedTx {
   sender: string;
   sequence: bigint;
   timeoutHeight: bigint;
+  /** The chain was here when it was made: no earlier block can have it. */
+  signedHeight: bigint;
   fee: bigint;
   gasLimit: bigint;
 }
@@ -70,7 +74,21 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     if (signal?.aborted) done();
   });
 
-interface HttpAnswer { status: number; body: any }
+/** height: of the node when it answered, 0n if the answer does not say. */
+interface HttpAnswer { status: number; body: any; height: bigint }
+
+/**
+ * How far a node must be ahead of a block before "not found" means that the block does not have a transaction: a node indexes a
+ * block while it already works on the next one.
+ */
+const INDEX_LAG = 2n;
+
+/**
+ * Whether a transaction used its sequence and paid its fee. A block can also have one that was refused before that, for example
+ * because the one before it was lost. That one did nothing, and a later block can still execute the same bytes.
+ */
+const charged = (events: { type: string; attributes: { key: string }[] }[] = []) =>
+  events.some((e) => e.type === "tx" && e.attributes.some((a) => a.key === "acc_seq"));
 
 /** Transactions of one account must be sent one after the other. */
 export class Client {
@@ -93,19 +111,21 @@ export class Client {
   }
 
   async #http(path: string, body?: unknown): Promise<HttpAnswer> {
-    let status: number, text: string;
+    let status: number, text: string, height: bigint;
     try {
       const res = await fetch(this.#endpoint + path, {
         signal: AbortSignal.timeout(this.#timeout),
         ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       });
       status = res.status;
+      const header = res.headers.get("x-cosmos-block-height") ?? res.headers.get("grpc-metadata-x-cosmos-block-height") ?? "";
+      height = /^\d{1,18}$/.test(header) ? BigInt(header) : 0n;
       text = await res.text();
     } catch (cause) {
       throw new WangerError("unavailable", "the node does not answer", undefined, { cause });
     }
     try {
-      return { status, body: JSON.parse(text) };
+      return { status, body: JSON.parse(text), height };
     } catch (cause) {
       throw new WangerError("unavailable", `the node answered ${status} without JSON`, undefined, { cause });
     }
@@ -130,10 +150,15 @@ export class Client {
 
   /** Numbers can be larger than Number.MAX_SAFE_INTEGER. */
   async account(address: string): Promise<{ number: bigint; sequence: bigint }> {
-    const { status, body } = await this.#http(`/cosmos/auth/v1beta1/account_info/${encodeURIComponent(address)}`);
+    const { number, sequence } = await this.#accountAt(address);
+    return { number, sequence };
+  }
+
+  async #accountAt(address: string): Promise<{ number: bigint; sequence: bigint; height: bigint }> {
+    const { status, body, height } = await this.#http(`/cosmos/auth/v1beta1/account_info/${encodeURIComponent(address)}`);
     if (status === 404) throw new WangerError("insufficient_funds", "the account does not exist yet: send tokens to it first");
     if (status !== 200) throw new WangerError("unavailable", `${status}: ${body.message}`);
-    return { number: BigInt(body.info.account_number ?? 0), sequence: BigInt(body.info.sequence ?? 0) };
+    return { number: BigInt(body.info.account_number ?? 0), sequence: BigInt(body.info.sequence ?? 0), height };
   }
 
   /** The fee for a gas limit at the floor of the chain, rounded up. */
@@ -169,7 +194,7 @@ export class Client {
     const maxFee = options.maxFee ?? 1_000_000n;
     if (fee > maxFee) throw new WangerError("fee_too_high", `the fee of ${fee} uwang is above the limit of ${maxFee}`);
 
-    return { unsigned: encode(authInfo(gasLimit, fee)), sender: account.address, accountNumber: number, sequence, timeoutHeight, fee, gasLimit };
+    return { unsigned: encode(authInfo(gasLimit, fee)), sender: account.address, accountNumber: number, sequence, timeoutHeight, signedHeight: height, fee, gasLimit };
   }
 
   /** Signs exactly the prepared bytes. */
@@ -179,8 +204,8 @@ export class Client {
     const doc = create(SignDocSchema, { bodyBytes, authInfoBytes, chainId: this.chainId, accountNumber: tx.accountNumber });
     const signatures = [key.sign(toBinary(SignDocSchema, doc))];
     const bytes = toBinary(TxRawSchema, create(TxRawSchema, { bodyBytes, authInfoBytes, signatures }));
-    const { sender, sequence, timeoutHeight, fee, gasLimit } = tx;
-    return { bytes, hash: txHash(bytes), sender, sequence, timeoutHeight, fee, gasLimit };
+    const { sender, sequence, timeoutHeight, signedHeight, fee, gasLimit } = tx;
+    return { bytes, hash: txHash(bytes), sender, sequence, timeoutHeight, signedHeight, fee, gasLimit };
   }
 
   /** Builds and signs a transaction but does not send it. */
@@ -210,39 +235,63 @@ export class Client {
 
   /** The result of a transaction, or undefined if the node knows no block with it. Throws "failed" if its message failed. */
   async lookup(hash: string): Promise<TxResult | undefined> {
-    const { status, body } = await this.#http(`/cosmos/tx/v1beta1/txs/${encodeURIComponent(hash)}`);
-    if (status === 404) return undefined;
+    return (await this.#lookupAt(hash)).result;
+  }
+
+  async #lookupAt(hash: string): Promise<{ result?: TxResult; height: bigint }> {
+    const { status, body, height } = await this.#http(`/cosmos/tx/v1beta1/txs/${encodeURIComponent(hash)}`);
+    if (status === 404) return { height };
     if (status !== 200) throw new WangerError("unavailable", `${status}: ${body.message}`);
     const r = body.tx_response;
+    if (r.code !== 0 && !charged(r.events)) return { height };
     if (r.code !== 0) throw new WangerError("failed", r.raw_log, r.txhash);
-    return { hash: r.txhash, height: BigInt(r.height), gasUsed: BigInt(r.gas_used), events: r.events };
+    return { height, result: { hash: r.txhash, height: BigInt(r.height), gasUsed: BigInt(r.gas_used), events: r.events } };
   }
 
   /**
    * Follows a submitted transaction to its end and sends the same bytes again while it is in no block.
    * When signal aborts, it throws "uncertain": the transaction can still be committed until its timeout height.
+   *
+   * "expired" and "replaced" allow the caller to pay again, so they need proof: the node that does not find the transaction must
+   * have all blocks since it was signed and be past every block that could have it.
    */
   async wait(tx: SignedTx, options: { signal?: AbortSignal; pollMs?: number } = {}): Promise<TxResult> {
-    let pause = 5_000, again = Date.now() + pause, gone = 0;
+    // Each round is one small question. When a network is overloaded, thousands wait at once, and they must not make it worse.
+    let poll = options.pollMs ?? 1_000, pause = 2_000, next = Date.now() + pause; // look at the account and send again
+    let usedAt = 0n; // the node had the sequence in use at this height
     while (!options.signal?.aborted) {
       try {
-        const { height } = await this.latestBlock(); // before the lookup
-        const result = await this.lookup(tx.hash);
-        if (result) return result;
-        const { sequence } = await this.account(tx.sender);
-        if (sequence > tx.sequence && ++gone > 2) throw new WangerError("replaced", "another transaction used its sequence", tx.hash);
-        if (tx.timeoutHeight > 0n && height > tx.timeoutHeight + 1n) {
-          throw new WangerError("expired", `in no block up to height ${tx.timeoutHeight}`, tx.hash);
+        let { result, height } = await this.#lookupAt(tx.hash);
+        if (!result && height === 0n) { // the node does not say its height: ask, and look once more, because it may have a new block now
+          height = (await this.latestBlock()).height;
+          result = (await this.#lookupAt(tx.hash)).result;
         }
-        if (Date.now() > again) {
-          pause = Math.min(2 * pause, 60_000);
-          again = Date.now() + pause;
-          await this.submit(tx).catch(() => undefined); // the block decides, not this answer
+        if (result) return result;
+        let end: WangerError | undefined;
+        if (usedAt > 0n && height >= usedAt + INDEX_LAG) end = new WangerError("replaced", "another transaction used its sequence", tx.hash);
+        else if (tx.timeoutHeight > 0n && height >= tx.timeoutHeight + INDEX_LAG) {
+          end = new WangerError("expired", `in no block up to height ${tx.timeoutHeight}`, tx.hash);
+        }
+        if (end) {
+          // A node that began with a snapshot does not know the blocks before it. Then this throws "unavailable": no proof.
+          await this.query(`/cosmos/base/tendermint/v1beta1/blocks/${tx.signedHeight > 0n ? tx.signedHeight : 1n}`);
+          throw end;
+        }
+        if (usedAt === 0n && Date.now() > next) {
+          const account = await this.#accountAt(tx.sender);
+          if (account.sequence > tx.sequence) usedAt = account.height > height ? account.height : height;
+          else {
+            pause = Math.min(2 * pause, 60_000);
+            next = Date.now() + pause;
+            // The block decides, not the answer to this.
+            if (tx.timeoutHeight === 0n || height < tx.timeoutHeight) await this.submit(tx).catch(() => undefined);
+          }
         }
       } catch (error) {
         if (!(error instanceof WangerError) || error.code !== "unavailable") throw error;
       }
-      await sleep(options.pollMs ?? 1_000, options.signal);
+      await sleep(poll, options.signal);
+      if (options.pollMs === undefined) poll = Math.min(poll * 1.25, 5_000);
     }
     throw new WangerError("uncertain", `it can still be committed until height ${tx.timeoutHeight}`, tx.hash);
   }

@@ -34,6 +34,8 @@ class SignedTx:
     sender: str
     sequence: int
     timeout_height: int
+    signed_height: int
+    """The chain was here when it was signed: no earlier block can have it."""
     fee: int
     gas_limit: int
 
@@ -44,6 +46,22 @@ class TxResult:
     height: int
     gas_used: int
     events: list[dict[str, Any]]
+
+
+INDEX_LAG = 2
+"""How far a node must be ahead of a block before "not found" means that the block does not have a transaction.
+
+A node indexes a block while it already works on the next one.
+"""
+
+
+def _charged(events: list[dict[str, Any]]) -> bool:
+    """Whether a transaction used its sequence and paid its fee.
+
+    A block can also have one that was refused before that, for example because the one before it was lost. That one did
+    nothing, and a later block can still execute the same bytes.
+    """
+    return any(e["type"] == "tx" and any(a["key"] == "acc_seq" for a in e["attributes"]) for e in events)
 
 
 def tx_hash(raw: bytes) -> str:
@@ -70,15 +88,22 @@ class Client:
         return client
 
     def _http(self, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+        status, answer, _ = self._http_at(path, body)
+        return status, answer
+
+    def _http_at(self, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any], int]:
+        """Return also the height of the node when it answered, 0 if the answer does not say."""
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self._endpoint + path, data, {"content-type": "application/json"})  # noqa: S310
         try:
             try:
                 with urllib.request.urlopen(request, timeout=self._timeout) as answer:  # noqa: S310
-                    status, text = answer.status, answer.read()
+                    status, text, headers = answer.status, answer.read(), answer.headers
             except urllib.error.HTTPError as error:
-                status, text = error.code, error.read()
-            return status, json.loads(text)
+                status, text, headers = error.code, error.read(), error.headers
+            name = "x-cosmos-block-height"
+            height = headers.get(name) or headers.get("grpc-metadata-" + name) or ""
+            return status, json.loads(text), int(height) if height.isdecimal() else 0
         except (OSError, ValueError) as error:
             raise WangerError(ErrorCode.UNAVAILABLE, f"no usable answer from the node: {error}") from error
 
@@ -99,12 +124,15 @@ class Client:
 
     def account(self, address: str) -> tuple[int, int]:
         """Return number and sequence."""
-        status, body = self._http(f"/cosmos/auth/v1beta1/account_info/{urllib.parse.quote(address)}")
+        return self._account_at(address)[:2]
+
+    def _account_at(self, address: str) -> tuple[int, int, int]:
+        status, body, height = self._http_at(f"/cosmos/auth/v1beta1/account_info/{urllib.parse.quote(address)}")
         if status == 404:
             raise WangerError(ErrorCode.INSUFFICIENT_FUNDS, "the account does not exist yet: send tokens to it first")
         if status != 200:
             raise WangerError(ErrorCode.UNAVAILABLE, f"{status}: {body.get('message')}")
-        return int(body["info"].get("account_number", 0)), int(body["info"].get("sequence", 0))
+        return int(body["info"].get("account_number", 0)), int(body["info"].get("sequence", 0)), height
 
     def fee_for(self, gas_limit: int) -> int:
         """Return the fee for a gas limit at the floor of the chain, rounded up."""
@@ -129,7 +157,8 @@ class Client:
         lifetime is in blocks. The memo is public for ever.
         """
         number, sequence = self.account(key.address)
-        timeout_height = self.height() + lifetime
+        signed_height = self.height()
+        timeout_height = signed_height + lifetime
         anys = [{"type_url": m.type_url, "value": m.value} for m in messages]  # our pool has its own Any
         body = proto("cosmos.tx.v1beta1.TxBody")(
             messages=anys, memo=memo, timeout_height=timeout_height
@@ -166,7 +195,7 @@ class Client:
             body_bytes=body, auth_info_bytes=auth, chain_id=self.chain_id, account_number=number
         ).SerializeToString()
         raw = encode(auth, key.sign(doc))
-        return SignedTx(raw, tx_hash(raw), key.address, sequence, timeout_height, fee, gas_limit)
+        return SignedTx(raw, tx_hash(raw), key.address, sequence, timeout_height, signed_height, fee, gas_limit)
 
     def _simulate(self, raw: bytes) -> int:
         status, body = self._http("/cosmos/tx/v1beta1/simulate", {"tx_bytes": base64.b64encode(raw).decode()})
@@ -192,43 +221,67 @@ class Client:
 
     def lookup(self, hash_: str) -> TxResult | None:
         """Return the result, or None if the node knows no block with it. Raise "failed" if its message failed."""
-        status, body = self._http(f"/cosmos/tx/v1beta1/txs/{urllib.parse.quote(hash_)}")
+        return self._lookup_at(hash_)[0]
+
+    def _lookup_at(self, hash_: str) -> tuple[TxResult | None, int]:
+        status, body, height = self._http_at(f"/cosmos/tx/v1beta1/txs/{urllib.parse.quote(hash_)}")
         if status == 404:
-            return None
+            return None, height
         if status != 200:
             raise WangerError(ErrorCode.UNAVAILABLE, f"{status}: {body.get('message')}")
         res = body["tx_response"]
         if res["code"] != 0:
+            if not _charged(res.get("events") or []):
+                return None, height
             raise WangerError(ErrorCode.FAILED, res["raw_log"], res["txhash"])
-        return TxResult(res["txhash"], int(res["height"]), int(res["gas_used"]), res["events"])
+        return TxResult(res["txhash"], int(res["height"]), int(res["gas_used"]), res["events"]), height
 
     def wait(self, tx: SignedTx, timeout: float = 180) -> TxResult:
         """Follow a submitted transaction to its end; send the same bytes again while it is in no block.
 
         After timeout seconds it raises "uncertain": the transaction can still be committed until its timeout height.
+
+        "expired" and "replaced" allow the caller to pay again, so they need proof: the node that does not find the
+        transaction must have all blocks since it was signed and be past every block that could have it.
         """
-        end, pause, gone = time.monotonic() + timeout, 5.0, 0
-        again = time.monotonic() + pause
+        # Each round is one small question. When a network is overloaded, thousands wait at once, and they must not
+        # make it worse.
+        end, pause, poll = time.monotonic() + timeout, 2.0, 0.5
+        next_ = time.monotonic() + pause  # look at the account and send again
+        used_at = 0  # the node had the sequence in use at this height
         while time.monotonic() < end:
             try:
-                height = self.height()  # before the lookup
-                if result := self.lookup(tx.hash):
+                result, height = self._lookup_at(tx.hash)
+                if not result and not height:
+                    # The node does not say its height: ask, and look once more, because it may have a new block now.
+                    height = self.height()
+                    result = self._lookup_at(tx.hash)[0]
+                if result:
                     return result
-                if self.account(tx.sender)[1] > tx.sequence:
-                    gone += 1
-                    if gone > 2:
-                        raise WangerError(ErrorCode.REPLACED, "another transaction used its sequence", tx.hash)
-                if tx.timeout_height and height > tx.timeout_height + 1:
-                    raise WangerError(ErrorCode.EXPIRED, f"in no block up to height {tx.timeout_height}", tx.hash)
-                if time.monotonic() > again:
-                    pause = min(2 * pause, 60)
-                    again = time.monotonic() + pause
-                    with contextlib.suppress(WangerError):  # the block decides, not this answer
-                        self.submit(tx)
+                verdict = None
+                if used_at and height >= used_at + INDEX_LAG:
+                    verdict = WangerError(ErrorCode.REPLACED, "another transaction used its sequence", tx.hash)
+                elif tx.timeout_height and height >= tx.timeout_height + INDEX_LAG:
+                    verdict = WangerError(ErrorCode.EXPIRED, f"in no block up to height {tx.timeout_height}", tx.hash)
+                if verdict:
+                    # A node that began with a snapshot does not know older blocks. Then this raises "unavailable".
+                    self.query(f"/cosmos/base/tendermint/v1beta1/blocks/{max(tx.signed_height, 1)}")
+                    raise verdict
+                if not used_at and time.monotonic() > next_:
+                    _, sequence, seen_at = self._account_at(tx.sender)
+                    if sequence > tx.sequence:
+                        used_at = max(seen_at, height)
+                    else:
+                        pause = min(2 * pause, 60)
+                        next_ = time.monotonic() + pause
+                        if not tx.timeout_height or height < tx.timeout_height:
+                            with contextlib.suppress(WangerError):  # the block decides, not this answer
+                                self.submit(tx)
             except WangerError as error:
                 if error.code != ErrorCode.UNAVAILABLE:
                     raise
-            time.sleep(min(0.5, max(0.0, end - time.monotonic())))
+            time.sleep(min(poll, max(0.0, end - time.monotonic())))
+            poll = min(poll * 1.25, 5.0)
         raise WangerError(ErrorCode.UNCERTAIN, f"it can still be committed until height {tx.timeout_height}", tx.hash)
 
     def send(self, key: Key, messages: Sequence[any_pb2.Any], timeout: float = 180, **options: Any) -> TxResult:
