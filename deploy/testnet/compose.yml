@@ -130,15 +130,17 @@ services:
     networks: [back]
     volumes: [{ type: volume, source: network, target: /accounts, volume: { subpath: accounts } }]
 
+# Fixed addresses lie below .128, automatic ones above: after a restart of the computer a helper must not take the
+# address of a node before that node starts.
 networks:
-  p2p: { ipam: { config: [{ subnet: 172.31.0.0/24 }] } }
-  v0: { internal: true, ipam: { config: [{ subnet: 172.31.1.0/24 }] } }
-  v1: { internal: true, ipam: { config: [{ subnet: 172.31.2.0/24 }] } }
-  v2: { internal: true, ipam: { config: [{ subnet: 172.31.3.0/24 }] } }
-  v3: { internal: true, ipam: { config: [{ subnet: 172.31.4.0/24 }] } }
-  s0: { internal: true, ipam: { config: [{ subnet: 172.31.5.0/24 }] } }
-  back: { internal: true, ipam: { config: [{ subnet: 172.31.6.0/24 }] } }
-  mon: { internal: true, ipam: { config: [{ subnet: 172.31.7.0/24 }] } }
+  p2p: { ipam: { config: [{ subnet: 172.31.0.0/24, ip_range: 172.31.0.128/25 }] } }
+  v0: { internal: true, ipam: { config: [{ subnet: 172.31.1.0/24, ip_range: 172.31.1.128/25 }] } }
+  v1: { internal: true, ipam: { config: [{ subnet: 172.31.2.0/24, ip_range: 172.31.2.128/25 }] } }
+  v2: { internal: true, ipam: { config: [{ subnet: 172.31.3.0/24, ip_range: 172.31.3.128/25 }] } }
+  v3: { internal: true, ipam: { config: [{ subnet: 172.31.4.0/24, ip_range: 172.31.4.128/25 }] } }
+  s0: { internal: true, ipam: { config: [{ subnet: 172.31.5.0/24, ip_range: 172.31.5.128/25 }] } }
+  back: { internal: true, ipam: { config: [{ subnet: 172.31.6.0/24, ip_range: 172.31.6.128/25 }] } }
+  mon: { internal: true, ipam: { config: [{ subnet: 172.31.7.0/24, ip_range: 172.31.7.128/25 }] } }
   edge:
 
 volumes:

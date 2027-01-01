@@ -42,6 +42,7 @@ All findings of our own tests and reviews. How each was reproduced, how it could
 | F36 | public documents | This repository described defects of other projects in detail before they were told | Medium | text removed; reports are private | **The history of git still has the old text** |
 | F37 | alerts | KeyGuessing and TransactionsLost did not see the first wave after a start | Medium | fixed, tested | |
 | F38 | wangerd | With the default cache a node grew without load by about 180 MiB an hour; a small machine runs out of memory after hours | Medium | fixed: smaller default, tested | Nodes that exist keep the old value |
+| F39 | compose files | After a restart of the computer a helper container could take the fixed address of a node. The RPC node stayed down; in the worst order all four validators did | High | fixed, tested | Only the local networks in containers; the installation on machines has no such addresses |
 
 ## For an outside audit
 

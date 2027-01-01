@@ -31,7 +31,7 @@ GOLANGCI := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 
 .PHONY: test-power-loss test-reliability test-integration test-hosts scan-images test-distance test-genesis test-disk help build build-v1 proto proto-check build-rehearsal test test-race test-sim test-fuzz test-e2e test-upgrade test-operations test-ibc test-sdk sdk-tools test-gateway test-web test-load test-soak lint fmt vuln verify docker \
 	monitoring-check monitoring-up monitoring-down monitoring-verify devnet-up devnet-down devnet-reset devnet-status devnet-logs devnet-verify docker-rehearsal devnet-upgrade \
-	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-down
+	docker-services testnet-up testnet-verify testnet-monitoring-up testnet-drill testnet-restart testnet-down
 
 help: ## Show this list
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -172,6 +172,9 @@ testnet-monitoring-up: ## Prometheus, Alertmanager and Grafana for the running r
 
 testnet-drill: ## Break the rehearsal and check that the alerts reach the pager and end
 	python3 deploy/testnet/drill.py
+
+testnet-restart: ## Cut all containers of the rehearsal at once, start them in the worst order, check that the chain goes on
+	python3 deploy/testnet/restart.py
 
 test-integration: docker docker-services docker-rehearsal sdk-tools ## The 24 steps of the whole product on a new rehearsal (about 20 minutes)
 	deploy/testnet/integration.sh

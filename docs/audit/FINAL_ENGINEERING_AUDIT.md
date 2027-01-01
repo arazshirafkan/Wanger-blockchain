@@ -33,7 +33,8 @@ Checked with git and the GitHub API, not taken from the earlier report.
 | Dashboards | PASS | all 81 queries have data on the rehearsal |
 | Installation, upgrade and rollback over SSH | PASS | seven containers with systemd |
 | Several real machines, places, operators | NOT TESTED | `deploy/hosts/acceptance.py` is ready |
-| 24 hours | NOT TESTED | see below |
+| 24 hours without a stop | PARTIAL | 14 h 47 min, then the cloud stopped the computer; see below |
+| Stop of the whole computer under load | PASS | not planned: 12 nodes cut at block 35,298 went on, 51,151 of 51,151 payments still there. It found F39 |
 | CI | PASS | 15 jobs, nothing skipped without a reason; see below |
 | Release candidate | PARTIAL | built twice with equal bytes, checked; not signed, no tag. The arm64 files were never run |
 | Hardware keys, outside audit | NOT TESTED | need a device and other people |
@@ -58,7 +59,13 @@ Fuzzing for 45 to 60 seconds with each change finds only coarse mistakes. It is 
 
 ## Long run
 
-The first try was stopped from outside after 2 of 24 hours and showed the growth of memory (F38). The second one runs on the repaired version.
+**24 hours were not completed.** Two tries were cut off because the cloud computer of this audit is stopped when its session rests. That cannot be changed from inside.
+
+1. 2 hours: 6,876 payments, all in blocks. Showed the growth of memory (F38).
+2. 14 hours and 47 minutes on the repaired version: 51,151 payments, all in blocks; 5 planned faults, each with its alert and its end; memory level from hour 5 on.
+   The stop showed F39: a node that did not come back. After the repair the same data went on, and every block was read again: no payment missing, none twice.
+
+Numbers, raw data and the way to repeat it: [report](../operations/LOAD_TEST_REPORT.md#the-long-run).
 
 ## Findings
 
@@ -104,3 +111,4 @@ The first try was stopped from outside after 2 of 24 hours and showed the growth
 | F36 | Medium | public repository | read an older version of UPSTREAM_REPORTS.md | whoever attacks other networks with the same software | none is known to be used | text removed, private reports | none | **the history still has it**; deleting it needs a forced push, which only the owner may allow | no |
 | F37 | Medium | alerts | restart the gateway, wait 5 minutes, guess 130 keys | whoever guesses keys right after a start | limit of requests | the counter begins with zero; the rule sees a new counter | TestRefusedKeysAreCountedFromZero, rule test, `make testnet-drill` | a wave before the first look of Prometheus, 5 s | no |
 | F38 | Medium | wangerd, memory | let a node with the SDK default run for two hours | nobody on purpose; hits small machines | alert MemoryHigh at 3 GB | cache of 100,000 places | TestANewNodeHasLimits, long run | existing nodes keep the old value; a large state was not measured | no |
+| F39 | High | compose files | restart the computer of the rehearsal; a helper starts before a node | nobody on purpose; the order is chance | restart by hand | automatic addresses lie apart from fixed ones, also in the devnet | `make testnet-restart` (failed before with 5 nodes down) | nothing known; installation on machines is not concerned | no |

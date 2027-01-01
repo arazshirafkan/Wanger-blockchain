@@ -147,6 +147,7 @@ jobs:
       - run: make testnet-verify
       - run: make testnet-monitoring-up
       - run: make testnet-drill
+      - run: make testnet-restart
       - run: make test-disk
       - run: make scan-images
       - if: failure()

@@ -30,3 +30,4 @@
 - `deploy/hosts`: upgrade one machine after the other, rollback, a check, an acceptance test for real machines.
 - `scripts/release_candidate.sh` makes and checks the whole package. Nothing is published.
 - **Operators:** new nodes have `iavl-cache-size = 100000`. An old node keeps 781250 and grows to gigabytes of memory: change it in `app.toml`.
+- The containers of the rehearsal and the devnet come back after a restart of the computer: automatic addresses no longer take those of nodes (`make testnet-restart`).

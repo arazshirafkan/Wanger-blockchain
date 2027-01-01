@@ -58,6 +58,7 @@ that the network can be reset. No legal identity is asked for on the chain.
 | Receiver for alerts and a list of who answers when | operators |
 | The throughput halves when more is offered than fits (finding F12): accept it for a testnet, or wait for a repair | owner |
 | Acceptance test on those machines: `deploy/hosts/acceptance.py` | operators |
+| 24 hours without a stop: 14 h 47 min were reached here, then the cloud stopped the computer ([report](../operations/LOAD_TEST_REPORT.md#the-long-run)) | operators, on a computer that stays on |
 | Outside review, at least of `chain/x`, `chain/signer` and the wallet | outside |
 | Reports to CometBFT, Cosmos SDK, iavl and goleveldb; whether the old text in the history of git is removed ([UPSTREAM_REPORTS.md](../security/UPSTREAM_REPORTS.md)) | owner approves |
 | Legal view on giving out even worthless tokens, and on data that a gateway stores | lawyer |

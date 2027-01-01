@@ -116,8 +116,8 @@ signing twice. **Tested** (`make test-disk`, `TestLoadLimits`). "removed an unfi
 logs, then `tx_index.db` on a validator that serves no queries (stop the node, set `indexer = "null"`; not tested here).
 Pruning settings are in `app.toml`.
 
-Growing memory is normal in the first hour: the state cache of the SDK fills up to `iavl-cache-size` nodes for each store.
-Lower it in `app.toml` on a small machine. **Tested** with 10,000: memory stays flat. Numbers:
+Growing memory is normal in the first five hours: the state cache of the SDK fills up to `iavl-cache-size` nodes for each store. With our default of 100,000 a node
+became level near 800 MiB. Nodes made before 2026-12-31 may have 781,250: lower it in `app.toml`. Numbers:
 [LOAD_TEST_REPORT.md](LOAD_TEST_REPORT.md#long-run).
 
 ## Monitoring is blind

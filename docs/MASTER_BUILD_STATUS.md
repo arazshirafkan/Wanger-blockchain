@@ -43,4 +43,5 @@ What the audit after the build found and repaired: [FINAL_ENGINEERING_AUDIT.md](
 
 ## Measurements
 
-Load was measured again with the new modules on 2026-12-31, with raw data: [report](operations/LOAD_TEST_REPORT.md). The one-hour run is from milestone 2 and was not repeated.
+Load was measured again with the new modules on 2026-12-31, with raw data: [report](operations/LOAD_TEST_REPORT.md). The long run reached 14 hours and 47 minutes of 24 without a lost payment, then the
+cloud stopped the computer. **A run of 24 hours was not completed.**

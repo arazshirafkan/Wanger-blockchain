@@ -78,7 +78,37 @@ per second, in a straight line, from 290 to 655 MiB ([raw data](data/endurance-2
 | 20,000 | 414 MiB | level |
 | 1,000 | 352 MiB | level |
 
-It changes no result, only memory and speed. With a state of many gigabytes a bigger one may be faster: not measured. **A node that exists keeps its old value**: set it in `app.toml`.
+It changes no result, only memory and speed. The limit holds **for each store**, so with little traffic the stores need hours to fill:
+
+| Hours at one payment per second | Largest node, MiB | All nodes, MiB |
+|---|---|---|
+| 0 | 234 | 2699 |
+| 1 | 443 | 4960 |
+| 3 | 677 | 7644 |
+| 5 | 751 | 8550 |
+| 8 | 799 | 8716 |
+| 10 | 808 | 8843 |
+| 14 | 753 | 8781 |
+
+From hour 5 on it is level. These are 12 programs of `wangerd` on one computer; plan at least 2 GB for a small node.
+
+### The long run
+
+**No run of 24 hours was completed.** The second try, on commit `15918ca`, ran 14 hours and 47 minutes, then the cloud stopped the whole computer. Raw samples: [data](data/endurance-2027-01-01-stopped.jsonl).
+
+| | |
+|---|---|
+| Payments | 51,151 accepted, all proven in a block by the client; half of them within 1.9 s, 99% within 2.9 s, the slowest 84 s during a planned fault |
+| Blocks | 35,298, one in 1.5 s, all four validators present except during planned faults |
+| Planned faults | 5 of 8 came: signer twice, validator, gateway, RPC node. Each alert came and ended 6 to 10 s after the repair |
+| Disk | about 48 MiB an hour for the largest node. `data_all_mib` in the samples counts four nodes, one of each kind, not all |
+| The stop itself | nothing could end in order. All nodes went on from block 35,298. Afterwards every block was read: all 51,151 payments are there, none twice, none failed |
+| Found | the RPC node did not start again, because a helper had taken its address (F39). Repaired, `make testnet-restart` |
+
+To complete it: a computer that stays on, 4 CPUs, 16 GB of memory and 20 GB of free disk. `make testnet-up testnet-monitoring-up sdk-tools`, then
+`sdk/python/.venv/bin/python deploy/testnet/endurance.py 24 out.jsonl`. Only a last line with `"passed": true` counts.
+
+The cache changes speed, not results. With a state of many gigabytes a bigger one may be faster: not measured. **A node that exists keeps its old value**: set it in `app.toml`.
 
 ## Measured again after the master build
 

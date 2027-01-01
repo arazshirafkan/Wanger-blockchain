@@ -20,6 +20,7 @@ Needs Go 1.26, Node 22, Python 3.13 and, for the networks, Docker with Compose v
 | `make test-power-loss` | 8 minutes | Cuts the power of a virtual machine. Needs QEMU |
 | `make test-integration` | 10 to 20 minutes | The whole product on a new rehearsal |
 | `deploy/testnet/endurance.py 24 out.jsonl` | 24 hours | Payments and planned faults on the running rehearsal |
+| `make testnet-restart` | 1 minute | Cuts all containers of the rehearsal at once and starts them in the worst order. Needs the monitoring |
 | `make test-genesis` | 20 seconds | The ceremony for a genesis file |
 | `make test-gateway`, `test-sdk`, `test-web` | 1 to 2 minutes each | Clients against a real network. Not while the rehearsal runs: both use port 18080 |
 | `make testnet-verify`, `testnet-drill` | 4 and 9 minutes | Rehearsal: separation, abuse, faults, alerts |

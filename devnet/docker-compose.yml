@@ -65,7 +65,7 @@ services:
 networks:
   # Fixed addresses: CometBFT looks up the names of its peers only when it starts.
   chain:
-    ipam: { config: [{ subnet: 172.30.26.0/24 }] }
+    ipam: { config: [{ subnet: 172.30.26.0/24, ip_range: 172.30.26.128/25 }] }
 
 volumes:
   node0:
